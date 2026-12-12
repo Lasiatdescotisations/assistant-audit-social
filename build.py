@@ -6,6 +6,7 @@ kit = json.loads((H / 'src/kit.json').read_text(encoding='utf-8'))
 rep = {'/*JSZIP*/': (H / 'lib/jszip.min.js').read_text(encoding='utf-8'),
        '/*JSPDF*/': (H / 'lib/jspdf.umd.min.js').read_text(encoding='utf-8'),
        '/*KIT*/': json.dumps({'P': kit['P'], 'C': kit['C']}, ensure_ascii=False).replace('<', '\\u003c'),
+       '/*FBCFG*/': (H / 'src/firebase-config.json').read_text(encoding='utf-8').strip() or 'null',
        '/*APP*/': (H / 'src/app.js').read_text(encoding='utf-8')}
 for k, v in rep.items():
     assert p.count(k) == 1, k

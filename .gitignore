@@ -2,3 +2,4 @@
 !src/kit.json
 *.xlsx
 __pycache__/
+!src/firebase-config.json
