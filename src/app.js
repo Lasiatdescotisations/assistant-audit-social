@@ -1,7 +1,7 @@
 {
 'use strict';
 /* ================== Référentiels ================== */
-const VERSION = '0.4.0';
+const VERSION = '0.5.0';
 const STORE = 'antevorta-audit-v1';
 const PST = [ // statuts de pièce
   ['', 'À demander', 'neutral'], ['dem', 'Demandée', 'ask'], ['ok', 'Fournie', 'ok'], ['part', 'Partielle', 'wait'],
@@ -229,7 +229,7 @@ function vDossiers() {
   }).join('');
   return `<div class="hero"><div><h1>Vos audits sociaux, de la demande de pièces au rapport</h1>
     <p>Chaque dossier suit la trame du kit d'audit v2 : 53 pièces, 84 contrôles sourcés, constats chiffrés selon la prescription, puis un rapport rédigé et exporté. Les données restent dans ce navigateur.</p>
-    <div class="acts"><button class="btn primary" data-act="new">${IC.plus}Nouveau dossier</button><button class="btn" data-act="imp-json">${IC.ul}Importer un dossier JSON</button><button class="btn" data-act="imp-xlsx" data-v="new">${IC.ul}Importer un kit Excel</button></div></div>
+    <div class="acts"><button class="btn primary" data-act="new">${IC.plus}Nouveau dossier</button><button class="btn" data-act="imp-json">${IC.ul}Importer un dossier JSON</button><button class="btn" data-act="imp-xlsx" data-v="new">${IC.ul}Importer un kit Excel</button><button class="btn" data-act="kit-xlsx">${IC.dl}Kit Excel vierge</button></div></div>
     <ol><li>Cadrer la mission et le périmètre</li><li>Demander, recevoir et relancer les pièces</li><li>Réaliser les contrôles et ouvrir les constats</li><li>Chiffrer l'exposition</li><li>Rédiger, faire viser, exporter le rapport</li></ol></div>
     ${!storageOk ? '<div class="info warn" style="margin-bottom:14px">Ce navigateur refuse le stockage local : vos saisies seront perdues à la fermeture. Exportez chaque dossier en JSON.</div>' : ''}
     <div class="head"><h1 class="pg">Dossiers</h1><span class="sp"></span>${list.length ? '' : `<button class="btn" data-act="demo">Ouvrir un dossier d'exemple</button>`}</div>
@@ -943,6 +943,7 @@ const A = {
   dup: el => { const s = S.dossiers[el.dataset.v]; const d = JSON.parse(JSON.stringify(s)); d.id = uid(); d.meta.code = (d.meta.code || '') + ' (copie)'; d.visa = {nom: '', date: ''}; d.log = []; log(d, 'Dossier dupliqué depuis ' + (s.meta.code || 'sans code')); S.dossiers[d.id] = d; touch(d); render(); },
   del: el => { const d = S.dossiers[el.dataset.v]; confirmModal('Supprimer le dossier ' + (d.meta.code || ''), 'Le dossier sera effacé de ce navigateur et, si vous êtes connecté, de la sauvegarde en ligne. Exportez-le en JSON d\'abord si vous voulez le garder.', 'Supprimer', () => { delete S.dossiers[d.id]; (S.tomb = S.tomb || {})[d.id] = Date.now(); if (S.cur === d.id) S.cur = null; save(); cloudQueue(d.id); render(); toast('Dossier supprimé', () => { S.dossiers[d.id] = d; delete S.tomb[d.id]; touch(d); render(); }); }); },
   'exp-json': el => exportJSON(el.dataset.v),
+  'kit-xlsx': () => { const b = atob(KIT_XLSX), a = new Uint8Array(b.length); for (let i = 0; i < b.length; i++) a[i] = b.charCodeAt(i); saveFile('Kit_audit_social_v2_vierge.xlsx', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', new Blob([a], {type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'})); },
   'imp-json': () => $('#file-json').click(),
   'imp-xlsx': el => { ui.xlTarget = el.dataset.v; $('#file-xlsx').click(); },
   log: () => { ui.pan = !ui.pan; renderPan(); },

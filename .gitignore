@@ -3,3 +3,4 @@
 *.xlsx
 __pycache__/
 !src/firebase-config.json
+!src/kit_vierge.xlsx
