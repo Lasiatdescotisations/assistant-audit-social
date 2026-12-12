@@ -1,7 +1,7 @@
 {
 'use strict';
 /* ================== Référentiels ================== */
-const VERSION = '0.6.7';
+const VERSION = '0.6.8';
 const STORE = 'antevorta-audit-v1';
 const PST = [ // statuts de pièce
   ['', 'À demander', 'neutral'], ['dem', 'Demandée', 'ask'], ['ok', 'Fournie', 'ok'], ['part', 'Partielle', 'wait'],
@@ -516,7 +516,7 @@ function vRedaction() {
       <div class="auto">${esc(b.h)}</div></div></div>`).join('');
   const rv = d.rv.map(r => `<div class="rv ${r.st === 'l' ? 'l' : ''}"><input type="checkbox" data-act="rv-tg" data-v="${r.id}" ${r.st === 'l' ? 'checked' : ''} aria-label="Levé"><div><span class="rt">${esc(r.t)}</span><small>${esc(r.cible ? r.cible + ' · ' : '')}ouvert le ${fD(r.d)}${r.ech ? ' · échéance ' + fD(r.ech) : ''}${r.dl ? ' · levé le ' + fD(r.dl) : ''}</small></div><button class="icon" data-act="rv-del" data-v="${r.id}" aria-label="Supprimer">${IC.x}</button></div>`).join('');
   return `<div class="head"><div><h1 class="pg">Rédaction</h1><div class="sub">Chaque bloc devient une partie du rapport. Les tableaux (sociétés, constats, pièces, points conformes) sont repris automatiquement ; vous ajoutez le texte. L'aperçu se met à jour pendant la saisie.</div></div><span class="sp"></span>
-    <button class="btn" data-act="export" data-v="txt">${IC.dl}Texte</button><button class="btn" data-act="export" data-v="docx">${IC.dl}Word</button><button class="btn" data-act="export" data-v="pptx">${IC.dl}PowerPoint</button><button class="btn primary" data-act="export" data-v="pdf">${IC.dl}PDF</button>${window.self === window.top ? `<button class="btn ghost" data-act="print">Imprimer</button>` : ''}<button class="btn ghost" data-act="rclr-all" title="Vider tous les blocs (annulable)">Tout effacer</button></div>
+    <button class="btn" data-act="export" data-v="txt">${IC.dl}Texte</button><button class="btn" data-act="export" data-v="docx">${IC.dl}Word</button><button class="btn" data-act="export" data-v="pptx">${IC.dl}PowerPoint</button><button class="btn primary" data-act="export" data-v="pdf">${IC.dl}PDF</button>${window.self === window.top ? `<button class="btn ghost" data-act="print">Imprimer</button>` : ''}<button class="btn ghost" data-act="rprop-all" title="Remplir les blocs avec les textes proposés (annulable)">Proposer tous les textes</button><button class="btn ghost" data-act="rclr-all" title="Vider tous les blocs (annulable)">Tout effacer</button></div>
   <div class="rd"><div>
     ${blocks}
     <h2>Revue et visa</h2><div class="card pad" style="display:grid;gap:10px">
@@ -1305,6 +1305,17 @@ const A = {
   'rclr-all': () => { const d = D(), old = {}; REDAC.forEach(([k]) => { if ((d.redac[k] || '').trim()) old[k] = d.redac[k]; }); const n = Object.keys(old).length; if (!n) { toast('Aucun texte à effacer.'); return; }
     confirmModal('Effacer tous les textes ?', 'Les ' + n + ' blocs rédigés seront vidés. Les tableaux repris automatiquement ne changent pas. Vous pourrez annuler juste après.', 'Tout effacer', () => { Object.keys(old).forEach(k => d.redac[k] = ''); log(d, 'Textes de rédaction effacés (' + n + ' blocs)'); touch(d); render();
       toast(plural(n, 'bloc vidé', 'blocs vidés'), () => { Object.assign(d.redac, old); touch(d); render(); }); }); },
+  'rprop-all': () => { const d = D(), blocks = rdBlocks(d).filter(b => b.inc);
+    const props = {}; blocks.forEach(b => { const p = proposal(d, b.k); if (p) props[b.k] = p; });
+    const empty = Object.keys(props).filter(k => !(d.redac[k] || '').trim()), diff = Object.keys(props).filter(k => (d.redac[k] || '').trim() && d.redac[k].trim() !== props[k].trim());
+    const apply = keys => { if (!keys.length) { toast('Aucun bloc à remplir.'); return; } const old = {}; keys.forEach(k => { old[k] = d.redac[k] || ''; d.redac[k] = props[k]; });
+      log(d, 'Textes proposés insérés (' + plural(keys.length, 'bloc') + ')'); touch(d); closeModal(); render();
+      toast(plural(keys.length, 'bloc rempli', 'blocs remplis'), () => { Object.assign(d.redac, old); touch(d); render(); }); };
+    if (!diff.length) { apply(empty); return; }
+    modal(`<div class="modal"><div class="modal-h"><h3>Proposer tous les textes</h3><button class="icon" data-act="close" aria-label="Fermer">${IC.x}</button></div><div class="modal-b"><p style="margin:0">${plural(diff.length, 'bloc contient', 'blocs contiennent')} déjà un texte saisi${empty.length ? ', ' + plural(empty.length, 'bloc est vide', 'blocs sont vides') : ''}. Vous pourrez annuler juste après.</p></div>
+      <div class="modal-f"><span class="sp"></span>${empty.length ? `<button class="btn" id="rp-empty">Remplir les ${plural(empty.length, 'bloc vide', 'blocs vides')}</button>` : ''}<button class="btn danger" id="rp-all">Tout remplacer</button></div></div>`);
+    if (empty.length) $('#rp-empty').onclick = () => apply(empty);
+    $('#rp-all').onclick = () => apply(empty.concat(diff)); },
   rprop: el => { const d = D(), k = el.dataset.v, cur = (d.redac[k] || '').trim(), p = proposal(d, k);
     const apply = () => { d.redac[k] = p; touch(d); render(); };
     if (cur && cur !== p) confirmModal('Remplacer le texte ?', 'Le bloc contient déjà un texte. Le premier jet proposé le remplacera.', 'Remplacer', apply); else apply(); },
