@@ -195,8 +195,19 @@ a.kpi:hover{border-color:var(--accent)}
 .et-dates{display:flex;gap:10px;flex-wrap:wrap}
 .et-dates label{display:grid;gap:3px;font-size:12px;color:var(--muted)}
 .sub-i{display:flex;align-items:center;gap:9px;font-size:13.5px;padding:3px 0}
-.sub-i.done span{color:var(--muted);text-decoration:line-through}
-.sub-i small{margin-left:auto;color:var(--muted);font-family:var(--mono);font-size:11.5px}
+.sub-i.done label span{color:var(--muted);text-decoration:line-through}
+.sub-i small{color:var(--muted);font-family:var(--mono);font-size:11.5px}
+.sub-i label{display:flex;align-items:center;gap:9px;flex:1;cursor:pointer}
+.sub-i.skip span{color:var(--muted);text-decoration:line-through}
+.mchip{font:inherit;font-size:11px;font-weight:600;border:0;border-radius:8px;padding:2px 8px;white-space:nowrap;margin-left:auto;background:var(--surface-2);color:var(--ink-2);opacity:.75}
+.mchip.m-req{opacity:0}
+.mchip:hover,.mchip:focus-visible,.sub-i:hover .mchip{opacity:1}
+@media (hover:none){.mchip.m-req{opacity:.6}}
+.mchip.m-opt{background:var(--inv-soft);color:var(--inv)}
+.mchip.m-na{background:var(--bg);color:var(--muted);border:1px dashed var(--line-2)}
+.et-na{opacity:.7;background:var(--bg)}
+.step.na .sl,.step.na .ss{color:var(--muted)}
+.linkish{border:0;background:none;color:var(--accent);cursor:pointer;padding:0;font:inherit}
 @media (max-width:600px){.et-b{padding-left:12px}}
 table.t2{border-collapse:collapse;width:100%;font-size:13px}
 .t2 th{background:var(--surface-2);text-align:left;font-weight:600;font-size:12px;color:var(--ink-2);padding:7px 8px;border-bottom:1px solid var(--line);white-space:nowrap}
@@ -747,7 +758,7 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var r,n,i,a,
 <script>{
 'use strict';
 /* ================== Référentiels ================== */
-const VERSION = '0.3.0';
+const VERSION = '0.4.0';
 const STORE = 'antevorta-audit-v1';
 const PST = [ // statuts de pièce
   ['', 'À demander', 'neutral'], ['dem', 'Demandée', 'ask'], ['ok', 'Fournie', 'ok'], ['part', 'Partielle', 'wait'],
@@ -768,12 +779,19 @@ const TYPES = {
   dd: {l: 'Due diligence', d: 'Socle + dirigeants, sous-traitance, engagements hors bilan.', mods: {cac: false, dd: true, th: false}, dest: 'Repreneur ou investisseur'},
   th: {l: 'Audit thématique', d: 'Un thème précis : choisissez les blocs et domaines couverts.', mods: {cac: false, dd: false, th: true}, dest: 'Dirigeant'}};
 const ETAPES = [
-  {k: 'cadrage', l: 'Cadrage', subs: ['Lettre de mission signée', 'Sociétés du périmètre saisies', 'Type de mission et destinataire fixés', 'Réunion de lancement']},
-  {k: 'collecte', l: 'Collecte des pièces', subs: ['Demande de pièces envoyée', 'DSN et historique des effectifs reçus', 'Relance des pièces manquantes', 'Collecte close']},
-  {k: 'controles', l: 'Contrôles', subs: ['Tests DSN exhaustifs (page Lecture DSN)', 'Échantillon de dossiers arrêté', 'Contrôles du socle réalisés', 'Contrôles des modules réalisés']},
-  {k: 'constats', l: 'Constats et chiffrage', subs: ['Constats rédigés', 'Chiffrage vérifié', 'Constats échangés avec le client']},
-  {k: 'redaction', l: 'Rédaction et revue', subs: ['Projet de rapport rédigé', 'Points de revue levés', "Visa de l'associé"]},
-  {k: 'restitution', l: 'Restitution', subs: ['Rapport envoyé', 'Réunion de restitution', 'Dossier archivé (export JSON)']}];
+  {k: 'cadrage', l: 'Cadrage', subs: ['Lettre de mission signée', 'Sociétés du périmètre saisies', 'Type de mission et destinataire fixés', 'Réunion de lancement'], opt: [3]},
+  {k: 'collecte', l: 'Collecte des pièces', subs: ['Demande de pièces envoyée', 'DSN et historique des effectifs reçus', 'Relance des pièces manquantes', 'Collecte close'], opt: [2]},
+  {k: 'controles', l: 'Contrôles', subs: ['Tests DSN exhaustifs (page Lecture DSN)', 'Échantillon de dossiers arrêté', 'Contrôles du socle réalisés', 'Contrôles des modules réalisés'], opt: []},
+  {k: 'constats', l: 'Constats et chiffrage', subs: ['Constats rédigés', 'Chiffrage vérifié', 'Constats échangés avec le client'], opt: [2]},
+  {k: 'redaction', l: 'Rédaction et revue', subs: ['Projet de rapport rédigé', 'Points de revue levés', "Visa de l'associé"], opt: []},
+  {k: 'restitution', l: 'Restitution', subs: ['Rapport envoyé', 'Réunion de restitution', 'Dossier archivé (export JSON)'], opt: [1]}];
+/* Sous-étape : facultative par défaut (opt) ou sans objet (modules absents) ; le choix fait dans le dossier (et.off[j]) l'emporte. */
+function subMode(d, e, j) {
+  const o = ((d.et[e.k] || {}).off || {})[j];
+  if (o === 'na' || o === 'opt' || o === 'req') return o;
+  if (e.k === 'controles' && j === 3 && !d.meta.mods.cac && !d.meta.mods.dd && !d.meta.mods.th) return 'na';
+  return e.opt.includes(j) ? 'opt' : 'req';
+}
 const BLOCS = [...new Set(KIT.C.map(c => c.bloc))];
 const DOMS = [...new Set(KIT.P.map(p => p.dom))];
 const REDAC = [
@@ -895,12 +913,15 @@ function stats(d) {
 }
 function etapeState(d, e) {
   const s = d.et[e.k] || {}; const subs = s.subs || {};
-  const n = e.subs.filter((_, i) => subs[i]).length;
-  return {n, tot: e.subs.length, done: n === e.subs.length, deb: s.deb || '', ech: s.ech || '', subs};
+  const modes = e.subs.map((_, j) => subMode(d, e, j));
+  const req = e.subs.map((_, j) => j).filter(j => modes[j] === 'req' || (modes[j] === 'opt' && subs[j]));
+  const n = req.filter(j => subs[j]).length;
+  const next = e.subs.find((_, j) => modes[j] === 'req' && !subs[j]);
+  return {n, tot: req.length, done: !!s.na || n === req.length, na: !!s.na, deb: s.deb || '', ech: s.ech || '', subs, modes, next};
 }
 function deadlines(d) {
   const L = [], t = today();
-  ETAPES.forEach(e => { const st = etapeState(d, e); if (st.ech && !st.done) L.push({d: st.ech, l: 'Étape « ' + e.l + ' »', go: 'mission'}); });
+  ETAPES.forEach(e => { const st = etapeState(d, e); if (st.ech && !st.done && !st.na) L.push({d: st.ech, l: 'Étape « ' + e.l + ' »', go: 'mission'}); });
   const dl = dLim(d), s = stats(d);
   if (dl && s.relance.length) L.push({d: dl, l: 'Remise des pièces : ' + plural(s.relance.length, 'pièce') + ' en attente', go: 'pieces'});
   s.P.forEach(p => { const x = pS(d, p.id); if (x.drl && ['dem', 'part'].includes(x.st)) L.push({d: x.drl, l: 'Relance prévue : ' + p.lib, go: 'pieces'}); });
@@ -980,9 +1001,10 @@ function vTableau() {
   const dl = deadlines(d);
   const steps = ETAPES.map((e, i) => {
     const st = etapeState(d, e); const prev = ETAPES.slice(0, i).every(x => etapeState(d, x).done);
-    const cls = st.done ? 'done' : prev ? 'cur' : '';
+    const cls = st.na ? 'na' : st.done ? 'done' : prev ? 'cur' : '';
     const late = st.ech && !st.done && st.ech < today();
-    return `<li class="step ${cls}"><span class="sdot">${st.done ? '✓' : i + 1}</span><div><div class="sl">${e.l}</div><div class="ss">${st.n}/${st.tot} · ${e.subs.find((_, j) => !st.subs[j]) || 'terminé'}</div></div>
+    if (st.na) return `<li class="step na"><span class="sdot">–</span><div><div class="sl">${e.l}</div><div class="ss">non applicable à ce dossier</div></div><div class="sd"></div></li>`;
+    return `<li class="step ${cls}"><span class="sdot">${st.done ? '✓' : i + 1}</span><div><div class="sl">${e.l}</div><div class="ss">${st.n}/${st.tot} · ${st.next || 'terminé'}</div></div>
       <div class="sd">${st.ech ? `<span class="${late ? 'late' : ''}" style="${late ? 'color:var(--stop);font-weight:600' : ''}">échéance ${fD(st.ech)}</span>` : '<span class="muted">sans échéance</span>'}</div></li>`;
   }).join('');
   const maxT = Math.max(1, ...CRIT.map(k => s.byCrit[k[0]].t));
@@ -1040,10 +1062,11 @@ function vMission() {
   }).join('');
   const etapes = ETAPES.map((e, i) => {
     const st = etapeState(d, e), late = st.ech && !st.done && st.ech < today();
-    return `<div class="et"><div class="et-h"><span class="sdot" style="${st.done ? 'background:var(--accent);color:var(--accent-ink)' : ''}">${st.done ? '✓' : i + 1}</span>
-      <div><b>${e.l}</b> <span class="cnt">${st.n}/${st.tot}</span>${late ? ' <span class="chip c-late">en retard</span>' : ''}</div>
-      <div class="et-dates"><label>Début<input type="date" data-b="et.${e.k}.deb" value="${esc(st.deb)}"></label><label>Échéance<input type="date" data-b="et.${e.k}.ech" value="${esc(st.ech)}"></label></div></div>
-      <div class="et-b">${e.subs.map((sb, j) => `<label class="sub-i ${st.subs[j] ? 'done' : ''}"><input type="checkbox" data-act="sub" data-v="${e.k}" data-j="${j}" ${st.subs[j] ? 'checked' : ''}><span>${esc(sb)}</span>${st.subs[j] ? `<small>${fD(st.subs[j])}</small>` : ''}</label>`).join('')}</div></div>`;
+    const modeBtn = j => { const m = st.modes[j]; return `<button class="mchip m-${m}" data-act="submode" data-v="${e.k}" data-j="${j}" title="Changer : obligatoire, facultative, sans objet">${{req: 'Obligatoire', opt: 'Facultative', na: 'Sans objet'}[m]}</button>`; };
+    return `<div class="et ${st.na ? 'et-na' : ''}"><div class="et-h"><span class="sdot" style="${st.done && !st.na ? 'background:var(--accent);color:var(--accent-ink)' : ''}">${st.na ? '–' : st.done ? '✓' : i + 1}</span>
+      <div><b>${e.l}</b> ${st.na ? '<span class="chip c-na">non applicable</span>' : `<span class="cnt">${st.n}/${st.tot}</span>`}${late && !st.na ? ' <span class="chip c-late">en retard</span>' : ''}<br><button class="linkish small" data-act="etna" data-v="${e.k}">${st.na ? 'Réactiver cette étape' : 'Rendre l\'étape non applicable'}</button></div>
+      ${st.na ? '<span></span>' : `<div class="et-dates"><label>Début<input type="date" data-b="et.${e.k}.deb" value="${esc(st.deb)}"></label><label>Échéance<input type="date" data-b="et.${e.k}.ech" value="${esc(st.ech)}"></label></div>`}</div>
+      ${st.na ? '' : `<div class="et-b">${e.subs.map((sb, j) => `<div class="sub-i ${st.subs[j] ? 'done' : ''} ${st.modes[j] === 'na' ? 'skip' : ''}"><label><input type="checkbox" data-act="sub" data-v="${e.k}" data-j="${j}" ${st.subs[j] ? 'checked' : ''} ${st.modes[j] === 'na' ? 'disabled' : ''}><span>${esc(sb)}</span></label>${st.subs[j] ? `<small>${fD(st.subs[j])}</small>` : ''}${modeBtn(j)}</div>`).join('')}</div>`}</div>`;
   }).join('');
   return `<div class="head"><div><h1 class="pg">Mission</h1><div class="sub">Paramètres, périmètre et étapes. Les modules et l'effectif pilotent la liste des pièces et des contrôles.</div></div></div>
   <div class="two"><div>
@@ -1686,6 +1709,8 @@ const A = {
   dom: el => { const d = D(), k = el.dataset.v; d.meta.domOff[k] = !d.meta.domOff[k]; touch(d); render(); },
   'ent-add': () => { const d = D(); d.entites.push({code: '', siren: '', ape: '', idcc: '', eff: '', rem: ''}); touch(d); render(); const ins = document.querySelectorAll('input[data-b$=".code"]'); if (ins.length) ins[ins.length - 1].focus(); },
   'ent-del': el => { const d = D(), i = +el.dataset.v, e = d.entites[i]; d.entites.splice(i, 1); touch(d); render(); toast('Société retirée', () => { d.entites.splice(i, 0, e); touch(d); render(); }); },
+  submode: el => { const d = D(), e = ETAPES.find(x => x.k === el.dataset.v), j = +el.dataset.j; const s = d.et[e.k] = d.et[e.k] || {}; s.off = s.off || {}; const cur = subMode(d, e, j), nx = {req: 'opt', opt: 'na', na: 'req'}[cur]; s.off[j] = nx; if (nx === 'na' && s.subs) delete s.subs[j]; log(d, e.l + ' : « ' + e.subs[j] + ' » ' + {req: 'obligatoire', opt: 'facultative', na: 'sans objet'}[nx]); touch(d); render(); },
+  etna: el => { const d = D(), e = ETAPES.find(x => x.k === el.dataset.v); const s = d.et[e.k] = d.et[e.k] || {}; s.na = !s.na; log(d, 'Étape « ' + e.l + ' » ' + (s.na ? 'non applicable' : 'réactivée')); touch(d); render(); },
   sub: el => { const d = D(), e = ETAPES.find(x => x.k === el.dataset.v), j = +el.dataset.j; const s = d.et[e.k] = d.et[e.k] || {}; s.subs = s.subs || {}; if (s.subs[j]) delete s.subs[j]; else { s.subs[j] = today(); log(d, e.l + ' : ' + e.subs[j]); } touch(d); render(); },
   pf: el => { ui.pf = el.dataset.v; render(); }, cf: el => { ui.cf = el.dataset.v; render(); },
   ptick: el => { const d = D(), id = el.dataset.v, x = pS(d, id); const was = ['ok', 'dsn'].includes(x.st); x.st = was ? 'dem' : 'ok'; if (!was) x.dr = x.dr || today(); log(d, id + ' : ' + pst(x.st)[1].toLowerCase()); touch(d); render(); },
