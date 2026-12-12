@@ -873,7 +873,7 @@ var PptxGenJS=(S=>{function p(e,l,s,n){return new(s=s||Promise)(function(a,A){fu
 <script>{
 'use strict';
 /* ================== Référentiels ================== */
-const VERSION = '0.6.0';
+const VERSION = '0.6.1';
 const STORE = 'antevorta-audit-v1';
 const PST = [ // statuts de pièce
   ['', 'À demander', 'neutral'], ['dem', 'Demandée', 'ask'], ['ok', 'Fournie', 'ok'], ['part', 'Partielle', 'wait'],
@@ -1755,6 +1755,31 @@ async function toPPTX(M) {
     {text: {text: 'PROJET', options: {x: SW - X - 1.0, y: 0.32, w: 1.0, h: 0.3, fontFace: F, fontSize: 9, bold: true, color: 'FFFFFF', align: 'center', valign: 'middle', margin: 0}}}]),
     slideNumber: {x: SW - X - 0.8, y: 7.03, w: 0.8, h: 0.3, fontFace: F, fontSize: 9, color: '888888', align: 'right'}});
   const slide = t => { const s = p.addSlide({masterName: 'BODY'}); if (t) s.addText(t, {x: X, y: 0.35, w: CW - 1.3, h: 0.6, fontFace: F, fontSize: 24, bold: true, color: NAVY, margin: 0}); return s; };
+  /* Estimation de la place occupée par un texte (Arial ≈ 0,52 em par caractère, 0,56 en gras) */
+  const LH = sz => sz * 1.2 / 72;
+  const nLines = (t, w, sz, bold) => String(t || '').split('\n').reduce((n, q) => n + Math.max(1, Math.ceil(q.length * sz * (bold ? 0.57 : 0.53) / 72 / Math.max(0.3, w - 0.05))), 0);
+  const fitSz = (t, w, h, max, min = 9, bold) => { for (let z = max; z > min; z -= 0.5) if (nLines(t, w, z, bold) * LH(z) <= h) return z; return min; };
+  const clip = (t, w, h, sz, bold) => { t = String(t || ''); if (nLines(t, w, sz, bold) * LH(sz) <= h) return t; let lo = 0, hi = t.length; while (hi - lo > 5) { const mid = (lo + hi) >> 1; if (nLines(t.slice(0, mid) + '… (suite dans le rapport)', w, sz, bold) * LH(sz) <= h) lo = mid; else hi = mid; } return t.slice(0, lo).replace(/\s+\S*$/, '') + '… (suite dans le rapport)'; };
+  // Sections « intitulé + texte » ajustées à la zone : renvoie les objets texte pptxgenjs
+  const sections = (L, w, h, max, min = 9.5, gap = 0.13) => {
+    const tot = z => L.reduce((s, [hd, t]) => s + LH(Math.min(11, z)) + nLines(t, w, z) * LH(z) + gap, 0);
+    let z = max; while (z > min && tot(z) > h) z -= 0.5;
+    let room = h; const out = [];
+    L.forEach(([hd, t]) => { const hh = LH(Math.min(11, z)); room -= hh + gap; if (room < LH(z)) return; const tt = clip(t, w, room, z); room -= nLines(tt, w, z) * LH(z);
+      out.push({text: hd, options: {bold: true, color: '5A6B7B', fontSize: Math.min(11, z), breakLine: true}}, {text: tt, options: {fontSize: z, color: '1A1A1A', breakLine: true, paraSpaceAfter: gap * 72}}); });
+    return out;
+  };
+  // Tableau paginé : une diapositive par tranche, en-tête répété, pied de page préservé
+  const pageTable = (title, b, o = {}) => {
+    const [rows0, opt] = tbl(b, Object.assign({autoPage: false}, o)); delete opt.autoPageRepeatHeader; delete opt.autoPageHeaderRows; delete opt.autoPageSlideStartY; delete opt.newSlideStartY;
+    const fs = o.fs || 11, cw = opt.colW, pad = 0.13;
+    rows0.forEach(r => r.forEach(c => c.options.fontSize = fs));
+    const rh = r => Math.max(...r.map((c, i) => nLines(c.text, cw[i] - 0.12, fs * 0.94, c.options.bold))) * LH(fs) + pad;
+    const head = rows0[0], body = rows0.slice(1), top = o.y || 1.25, avail = 6.8 - top - rh(head);
+    const chunks = [[]]; let used = 0;
+    body.forEach(r => { const h = rh(r); if (used + h > avail && chunks[chunks.length - 1].length) { chunks.push([]); used = 0; } chunks[chunks.length - 1].push(r); used += h; });
+    chunks.forEach((ch, k) => { const s = slide(title + (k ? ' (suite)' : '')); s.addTable([head].concat(ch), Object.assign({}, opt, {y: top, margin: [3, 5, 3, 5]})); });
+  };
   const sec = name => M.findIndex(b => b.t === 'h2' && b.x.replace(/^\d+\.\s*/, '') === name);
   const blocks = name => { const i = sec(name); if (i < 0) return null; const out = []; for (let j = i + 1; j < M.length && M[j].t !== 'h2'; j++) out.push(M[j]); return out; };
   const paraOf = (bl, max = 900) => { const t = (bl || []).filter(b => b.t === 'p').map(b => b.x).join('\n\n'); return t.length > max ? t.slice(0, max).replace(/\s+\S*$/, '') + '…' : t; };
@@ -1785,17 +1810,18 @@ async function toPPTX(M) {
     const lis = syn.filter(b => b.t === 'li'), txt = paraOf(syn, 700);
     const lw = txt && lis.length ? 7.6 : CW;
     if (lis.length) { s.addText('Les priorités', {x: X, y: 2.65, w: lw, h: 0.4, fontFace: F, fontSize: 15, bold: true, color: '1A1A1A', margin: 0});
-      s.addText(lis.flatMap(l => [{text: l.b + ' ', options: {bold: true, bullet: {indent: 15}, breakLine: false}}, {text: l.x.length > 230 ? l.x.slice(0, 230).replace(/\s+\S*$/, '') + '…' : l.x, options: {breakLine: true}}]), {x: X, y: 3.1, w: lw, h: 3.75, fontFace: F, fontSize: 13, color: '1A1A1A', valign: 'top', paraSpaceAfter: 8, margin: 0, fit: 'shrink'}); }
+      const lt = lis.map(l => l.b + ' ' + l.x).join('\n'), lz = fitSz(lt, lw - 0.25, 3.7 - lis.length * 0.1, 13, 9.5);
+      s.addText(lis.flatMap(l => { const x = clip(l.x, lw - 0.25, (3.6 - lis.length * 0.1) / lis.length, lz); return [{text: l.b + ' ', options: {bold: true, bullet: {indent: 15}, breakLine: false}}, {text: x, options: {breakLine: true}}]; }), {x: X, y: 3.1, w: lw, h: 3.7, fontFace: F, fontSize: lz, color: '1A1A1A', valign: 'top', paraSpaceAfter: 7, margin: 0}); }
     if (txt) { const x = lis.length ? X + lw + 0.4 : X, w = lis.length ? CW - lw - 0.4 : CW;
       s.addText('Appréciation d\'ensemble', {x, y: 2.65, w, h: 0.4, fontFace: F, fontSize: 15, bold: true, color: '1A1A1A', margin: 0});
-      s.addText(txt, {x, y: 3.1, w, h: 3.75, fontFace: F, fontSize: 12, color: '333333', valign: 'top', margin: 0, paraSpaceAfter: 6, fit: 'shrink'}); }
+      const sz = fitSz(txt, w, 3.5, 12, 9.5); s.addText(clip(txt, w, 3.5, sz), {x, y: 3.1, w, h: 3.7, fontFace: F, fontSize: sz, color: '333333', valign: 'top', margin: 0, paraSpaceAfter: 6}); }
   }
   /* Contexte et périmètre */
   const ctx = blocks('Contexte et objectifs'), per = blocks('Périmètre, sources et méthode');
   if (ctx || per) {
     const s = slide('Contexte et périmètre'), ent = (per || []).find(b => b.t === 'table'), t = [paraOf(ctx, 500), paraOf((per || []).slice(0, (per || []).findIndex(b => b.t === 'table') + 1 || 2), 300)].filter(Boolean).join('\n\n');
-    s.addText(t || '', {x: X, y: 1.25, w: ent ? 5.2 : CW, h: 5.5, fontFace: F, fontSize: 13, color: '333333', valign: 'top', margin: 0, paraSpaceAfter: 6, fit: 'shrink'});
-    if (ent) { const b = Object.assign({}, ent, {head: ent.head.slice(0, 5), rows: ent.rows.map(r => r.slice(0, 5)), w: [1, 1.5, .8, .9, 1]}); const [r, o] = tbl(b, {x: X + 5.6, w: CW - 5.6}); s.addTable(r, o); }
+    const cw0 = ent ? 5.2 : CW, cz = fitSz(t, cw0, 5.2, 13, 10); s.addText(clip(t, cw0, 5.2, cz) || '', {x: X, y: 1.25, w: cw0, h: 5.5, fontFace: F, fontSize: cz, color: '333333', valign: 'top', margin: 0, paraSpaceAfter: 6});
+    if (ent) { const b = Object.assign({}, ent, {head: ent.head.slice(0, 5), rows: ent.rows.map(r => r.slice(0, 5)), w: [1, 1.5, .8, .9, 1]}); const [r, o] = tbl(b, {x: X + 5.6, w: CW - 5.6, autoPage: false}); const fz = r.length > 12 ? 9 : 10.5; r.forEach(row => row.forEach(c => c.options.fontSize = fz)); s.addTable(r.slice(0, 17), Object.assign(o, {margin: [2, 4, 2, 4]})); if (r.length > 17) s.addText('… et ' + (r.length - 17) + ' autres sociétés (voir le rapport)', {x: X + 5.6, y: 6.5, w: CW - 5.6, h: 0.3, fontFace: F, fontSize: 10, color: '777777', margin: 0}); }
   }
   /* Cartographie */
   const car = blocks('Cartographie des risques');
@@ -1808,22 +1834,23 @@ async function toPPTX(M) {
       s.addText('Constats par nature et criticité', {x: X + 6.1, y: 1.15, w: CW - 6.1, h: 0.35, fontFace: F, fontSize: 13, bold: true, color: '1A1A1A', margin: 0});
       [r, o] = tbl(tbs[1], {x: X + 6.1, w: CW - 6.1, y: 1.6, autoPage: false}); o.rows = undefined; r.forEach(row => row.forEach(cl => cl.options.fontSize = 10)); s.addTable(r, o);
     }
-    if (tbs[2]) { const s = slide('Liste des constats'); const [r, o] = tbl(tbs[2], {}); s.addTable(r, o); }
+    if (tbs[2]) pageTable('Liste des constats', tbs[2]);
   }
   /* Un constat par diapositive */
   M.filter(b => b.t === 'constat').forEach(b => {
     const s = slide(null), k = rc(b.crit), get = l => (b.rows.find(r => r[0] === l) || [])[1] || '';
-    s.addShape(p.ShapeType.rect, {x: X, y: 0.35, w: 0.12, h: 0.95, fill: {color: k.bar}, line: {color: k.bar}});
+    const tw = CW - 1.7, tz = fitSz(b.titre, tw, 1.05, 22, 13, true), th = Math.min(1.05, nLines(b.titre, tw, tz, true) * LH(tz) + 0.05), top = Math.max(1.6, 0.72 + th + 0.2);
+    s.addShape(p.ShapeType.rect, {x: X, y: 0.35, w: 0.12, h: th + 0.4, fill: {color: k.bar}, line: {color: k.bar}});
     s.addText('Constat ' + b.n + ' · ' + b.crit, {x: X + 0.3, y: 0.32, w: 8, h: 0.35, fontFace: F, fontSize: 12, bold: true, color: k.c, margin: 0});
-    s.addText(b.titre, {x: X + 0.3, y: 0.68, w: CW - 1.7, h: 0.65, fontFace: F, fontSize: 22, bold: true, color: NAVY, margin: 0, valign: 'top', fit: 'shrink'});
+    s.addText(clip(b.titre, tw, 1.05, tz, true), {x: X + 0.3, y: 0.7, w: tw, h: th, fontFace: F, fontSize: tz, bold: true, color: NAVY, margin: 0, valign: 'top'});
     const L = [['Constat', get('Constat')], ['Fondement', get('Fondement')], ['Référence', get('Référence')]].filter(x => x[1]);
-    s.addText(L.flatMap(([h, t]) => [{text: h, options: {bold: true, color: '5A6B7B', fontSize: 11, breakLine: true}}, {text: t, options: {fontSize: 13, color: '1A1A1A', breakLine: true, paraSpaceAfter: 10}}]), {x: X, y: 1.6, w: 7.4, h: 5.2, fontFace: F, valign: 'top', margin: 0, fit: 'shrink'});
+    s.addText(sections(L, 7.4, 6.8 - top, 13), {x: X, y: top, w: 7.4, h: 6.8 - top, fontFace: F, valign: 'top', margin: 0});
     const rx = X + 7.8, rw = CW - 7.8;
-    s.addShape(p.ShapeType.rect, {x: rx, y: 1.6, w: rw, h: 1.25, fill: {color: k.bg}, line: {color: k.bg}});
-    s.addText('Exposition estimée', {x: rx + 0.2, y: 1.7, w: rw - 0.4, h: 0.3, fontFace: F, fontSize: 11, bold: true, color: '5A6B7B', margin: 0});
-    s.addText(b.total ? eur(b.total) : 'Non chiffré', {x: rx + 0.2, y: 2.05, w: rw - 0.4, h: 0.65, fontFace: F, fontSize: 28, bold: true, color: k.c, margin: 0});
+    s.addShape(p.ShapeType.rect, {x: rx, y: top, w: rw, h: 1.25, fill: {color: k.bg}, line: {color: k.bg}});
+    s.addText('Exposition estimée', {x: rx + 0.2, y: top + 0.1, w: rw - 0.4, h: 0.3, fontFace: F, fontSize: 11, bold: true, color: '5A6B7B', margin: 0});
+    s.addText(b.total ? eur(b.total) : 'Non chiffré', {x: rx + 0.2, y: top + 0.45, w: rw - 0.4, h: 0.65, fontFace: F, fontSize: 28, bold: true, color: k.c, margin: 0});
     const R = [['Recommandation', get('Recommandation')], ['À confirmer', get('À confirmer')], ['Plan d\'action', get('Plan d\'action')]].filter(x => x[1]);
-    s.addText(R.flatMap(([h, t]) => [{text: h, options: {bold: true, color: '5A6B7B', fontSize: 11, breakLine: true}}, {text: t, options: {fontSize: 12.5, color: '1A1A1A', breakLine: true, paraSpaceAfter: 10}}]), {x: rx, y: 3.1, w: rw, h: 3.7, fontFace: F, valign: 'top', margin: 0, fit: 'shrink'});
+    s.addText(sections(R, rw, 6.8 - top - 1.5, 12.5), {x: rx, y: top + 1.5, w: rw, h: 6.8 - top - 1.5, fontFace: F, valign: 'top', margin: 0});
   });
   /* Points conformes et pièces manquantes */
   const ok = blocks('Points conformes'), mq = blocks('Pièces manquantes et points à confirmer');
@@ -1832,14 +1859,16 @@ async function toPPTX(M) {
     const okL = (ok || []).filter(b => b.t === 'li').map(b => b.b + ' ' + b.x);
     const tb = (mq || []).find(b => b.t === 'table'), ul = (mq || []).find(b => b.t === 'ul');
     const opn = (tb ? tb.rows.map(r => r[0] + ' (' + r[1].toLowerCase() + ')') : []).concat(ul ? ul.items : []);
-    [[X, 'Points conformes', cap(okL, 10), '2E7D4F'], [X + CW / 2 + 0.2, 'Pièces et points à obtenir', cap(opn, 12), 'B85410']].forEach(([x, h, items, col]) => {
+    [[X, 'Points conformes', okL, '2E7D4F'], [X + CW / 2 + 0.2, 'Pièces et points à obtenir', opn, 'B85410']].forEach(([x, h, items, col]) => {
       s.addText(h, {x, y: 1.2, w: CW / 2 - 0.2, h: 0.4, fontFace: F, fontSize: 15, bold: true, color: col, margin: 0});
-      s.addText(items.length ? items.map(t => ({text: t, options: {bullet: {indent: 15}, breakLine: true}})) : 'Aucun.', {x, y: 1.7, w: CW / 2 - 0.2, h: 5.1, fontFace: F, fontSize: 12, color: '1A1A1A', valign: 'top', margin: 0, paraSpaceAfter: 5, fit: 'shrink'});
+      const cw1 = CW / 2 - 0.2, H1 = 5.0 - items.length * 0.07; let z = fitSz(items.join('\n'), cw1 - 0.25, H1, 12, 10.5); let it = items.slice();
+      let keep = items.length; while (keep > 3 && nLines(cap(items, keep).join('\n'), cw1 - 0.25, z) * LH(z) > 5.0 - (keep + 1) * 0.07) keep--; it = cap(items, keep).map(t => clip(t, cw1 - 0.25, LH(z) * 3, z));
+      s.addText(it.length ? it.map(t => ({text: t, options: {bullet: {indent: 15}, breakLine: true}})) : 'Aucun.', {x, y: 1.7, w: cw1, h: 5.1, fontFace: F, fontSize: z, color: '1A1A1A', valign: 'top', margin: 0, paraSpaceAfter: 5});
     });
   }
   /* Plan d'action */
   const pa = blocks('Plan d\'action');
-  if (pa) { const t = pa.find(b => b.t === 'table'); if (t) { const s = slide('Plan d\'action'); const [r, o] = tbl(t, {}); s.addTable(r, o); } }
+  if (pa) { const t = pa.find(b => b.t === 'table'); if (t) pageTable('Plan d\'action', t); }
   /* Conclusion */
   const co = blocks('Conclusion');
   if (co) { const s = slide('Conclusion'); s.addText(paraOf(co, 1500), {x: X, y: 1.3, w: CW, h: 5.4, fontFace: F, fontSize: 15, color: '333333', valign: 'top', margin: 0, paraSpaceAfter: 8, fit: 'shrink'}); }
