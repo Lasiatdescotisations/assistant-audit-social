@@ -1,0 +1,4 @@
+*.json
+!src/kit.json
+*.xlsx
+__pycache__/
