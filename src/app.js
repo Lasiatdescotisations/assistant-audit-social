@@ -1,7 +1,7 @@
 {
 'use strict';
 /* ================== Référentiels ================== */
-const VERSION = '0.6.5';
+const VERSION = '0.6.6';
 const STORE = 'antevorta-audit-v1';
 const PST = [ // statuts de pièce
   ['', 'À demander', 'neutral'], ['dem', 'Demandée', 'ask'], ['ok', 'Fournie', 'ok'], ['part', 'Partielle', 'wait'],
@@ -142,6 +142,8 @@ function calc(d, c) {
   const forfait = num(c.forfait);
   return {presc, moisR, brut, charge, forfait, total: charge + forfait};
 }
+// Pièce « assumée » : manquante ou partielle, mais jugée non bloquante (motif tracé)
+const pAsm = (d, id) => { const x = pS(d, id); return !!(x.asm && ['', 'dem', 'part', 'abs'].includes(x.st || '')); };
 function stats(d) {
   const P = allP(d).filter(p => pApp(d, p)), C = allC(d).filter(c => cApp(d, c));
   const pc = {}; PST.forEach(s => pc[s[0]] = 0); P.forEach(p => pc[pS(d, p.id).st || '']++);
@@ -151,9 +153,10 @@ function stats(d) {
   const byCrit = {}; CRIT.forEach(k => byCrit[k[0]] = {n: 0, t: 0});
   let tot = 0; d.constats.forEach(c => { const t = calc(d, c).total; tot += t; if (byCrit[c.crit]) { byCrit[c.crit].n++; byCrit[c.crit].t += t; } });
   const rb = rdBlocks(d), rFilled = rb.filter(b => b.inc && (b.auto || (d.redac[b.k] || '').trim())).length;
-  const relance = P.filter(p => ['dem', 'part'].includes(pS(d, p.id).st));
-  const aDemander = P.filter(p => !pS(d, p.id).st);
-  return {P, C, pc, cc, pNeed, pGot, cNeed, cDone, byCrit, tot, rb, rFilled, relance, aDemander, rvOpen: d.rv.filter(r => r.st !== 'l').length};
+  const relance = P.filter(p => ['dem', 'part'].includes(pS(d, p.id).st) && !pAsm(d, p.id));
+  const aDemander = P.filter(p => !pS(d, p.id).st && !pAsm(d, p.id));
+  const asm = P.filter(p => pAsm(d, p.id));
+  return {P, C, pc, cc, pNeed, pGot, cNeed, cDone, byCrit, tot, rb, rFilled, relance, aDemander, asm, rvOpen: d.rv.filter(r => r.st !== 'l').length};
 }
 function etapeState(d, e) {
   const s = d.et[e.k] || {}; const subs = s.subs || {};
@@ -350,7 +353,7 @@ function vPieces() {
   const filt = p => {
     const app = pApp(d, p), st = pS(d, p.id).st || '';
     if (ui.pf === 'app' && !app) return false;
-    if (ui.pf === 'wait' && !(app && ['', 'dem', 'part'].includes(st))) return false;
+    if (ui.pf === 'wait' && !(app && ['', 'dem', 'part'].includes(st) && !pAsm(d, p.id))) return false;
     if (ui.pf === 'abs' && !(app && st === 'abs')) return false;
     if (ui.ent && !(pS(d, p.id).ent || '').split(/[,;\s]+/).includes(ui.ent)) return false;
     return !q || (p.id + ' ' + p.lib + ' ' + p.prec + ' ' + p.dom).toLowerCase().includes(q);
@@ -361,7 +364,7 @@ function vPieces() {
   const body = groups.map(g => {
     const items = allP(d).filter(p => p.dom === g && filt(p)); if (!items.length) return '';
     const gi = ui.pgrp.push({g, ids: items.filter(p => pApp(d, p)).map(p => p.id)}) - 1;
-    const app = items.filter(p => pApp(d, p)), got = app.filter(p => ['ok', 'dsn', 'na'].includes(pS(d, p.id).st)).length;
+    const app = items.filter(p => pApp(d, p)), got = app.filter(p => ['ok', 'dsn', 'na'].includes(pS(d, p.id).st) || pAsm(d, p.id)).length;
     return sec('p-' + g, esc(g), items.map(p => pieceRow(d, p, lim)).join(''), `<button class="btn sm ghost" data-act="pbulk" data-v="${gi}" title="Affecter un même état à toutes les pièces du bloc" ${app.length ? '' : 'disabled'}>État du bloc</button><span class="cnt">${got}/${app.length}</span>${minibar(got, app.length)}`);
   }).join('');
   return `<div class="head"><div><h1 class="pg">Pièces</h1><div class="sub">${s.pGot} reçues sur ${s.pNeed} attendues${lim ? ' · date limite ' + fD(lim) + ' (' + relLbl(lim) + ')' : ''}. Cochez une pièce dès qu'elle est fournie ; ouvrez-la pour les dates et le détail.</div></div><span class="sp"></span>
@@ -375,7 +378,7 @@ function vPieces() {
 }
 function pieceRow(d, p, lim) {
   const x = pS(d, p.id), st = pst(x.st), app = pApp(d, p), open = ui.open.has('p' + p.id);
-  const waiting = ['dem', 'part'].includes(x.st);
+  const asm = pAsm(d, p.id), waiting = ['dem', 'part'].includes(x.st) && !asm;
   let dts = '';
   if (x.dr && ['ok', 'part', 'dsn'].includes(x.st)) dts = 'reçue le ' + fDs(x.dr);
   else if (waiting) { const ref = x.drl || lim; dts = (x.dd ? 'demandée le ' + fDs(x.dd) : 'demandée') + (ref ? `<br><span class="${ref < today() ? 'late' : diffDays(ref, today()) <= 3 ? 'soon' : ''}">${x.drl ? 'relance' : 'limite'} ${fDs(ref)}</span>` : ''); }
@@ -383,10 +386,12 @@ function pieceRow(d, p, lim) {
   return `<div class="it ${x.st === 'na' ? 'na' : ''} ${app ? '' : 'off'}">
     <div class="ir"><button class="box ${['ok', 'dsn'].includes(x.st) ? 'on' : ''}" data-act="ptick" data-v="${esc(p.id)}" aria-label="Fournie">${['ok', 'dsn'].includes(x.st) ? '✓' : ''}</button>
       <div data-act="toggle" data-v="p${esc(p.id)}" style="cursor:pointer"><div class="t">${esc(p.lib)}</div><div class="h"><span class="tag">${esc(p.id)}</span> ${p.mod !== 'Socle' ? `<span class="tag mod">${esc(p.mod)}</span> ` : ''}${p.seuil ? `<span class="tag">≥ ${p.seuil} sal.</span> ` : ''}${esc(p.prec)}${x.ent ? ' · <b>' + esc(x.ent) + '</b>' : ''}${x.com ? ' · ' + esc(x.com) : ''}${app ? '' : ' · hors périmètre'}</div></div>
-      <button class="chip c-${st[2]}" data-act="toggle" data-v="p${esc(p.id)}">${st[1]}</button>
+      <button class="chip c-${asm ? 'ok2' : st[2]}" data-act="toggle" data-v="p${esc(p.id)}" ${asm ? `title="Assumée : ${esc(x.asm.m || 'non bloquante')}"` : ''}>${st[1]}${asm ? ' · assumée' : ''}</button>
       <div class="dts">${dts}</div>
       <button class="icon" data-act="toggle" data-v="p${esc(p.id)}" aria-label="Détail" style="${open ? 'transform:rotate(180deg)' : ''}">${IC.more}</button></div>
     ${open ? `<div class="exp"><div class="states">${PST.map(s => `<button class="chip c-${s[2]} ${s[0] === (x.st || '') ? 'on' : ''}" data-act="pset" data-v="${esc(p.id)}" data-s="${s[0]}">${s[1]}</button>`).join('')}</div>
+      ${['', 'dem', 'part', 'abs'].includes(x.st || '') ? (asm ? `<div class="info small" style="background:var(--vio-soft);color:var(--vio)"><b>Pièce assumée</b> le ${fD(x.asm.d)} : son absence ou son caractère partiel n'est pas bloquant. Motif : ${esc(x.asm.m || 'non précisé')}. Elle ne figure plus dans les relances. <button class="btn sm ghost" data-act="pasm-del" data-v="${esc(p.id)}">Retirer</button></div>`
+        : `<div class="asmrow"><label class="fld w2"><span>Pas bloquant pour la suite ? Motif</span><input id="pasm-${esc(p.id)}" placeholder="ex. information disponible dans les DSN"></label><button class="btn sm" data-act="pasm-set" data-v="${esc(p.id)}">Assumer et poursuivre</button></div>`) : ''}
       <div class="grid"><label class="fld"><span>Demandée le</span><input type="date" data-b="pc.${p.id}.dd" value="${esc(x.dd || '')}"></label>
       <label class="fld"><span>Reçue le</span><input type="date" data-b="pc.${p.id}.dr" value="${esc(x.dr || '')}"></label>
       <label class="fld"><span>Prochaine relance</span><input type="date" data-b="pc.${p.id}.drl" value="${esc(x.drl || '')}"></label>
@@ -404,7 +409,6 @@ function vControles() {
     if (ui.cf === 'app' && !app) return false;
     if (ui.cf === 'todo' && !(app && r === 'nt')) return false;
     if (ui.cf === 'ko' && !(app && ['s', 'nc'].includes(r))) return false;
-    if (ui.cf === 'miss' && !(app && !cS(d, c.id).asm && ctlMissing(d, c).length)) return false;
     return !q || (c.id + ' ' + c.theme + ' ' + c.ctl + ' ' + c.att + ' ' + c.src).toLowerCase().includes(q);
   };
   const blocs = [...new Set(allC(d).map(c => c.bloc))];
@@ -417,22 +421,18 @@ function vControles() {
   return `<div class="head"><div><h1 class="pg">Contrôles</h1><div class="sub">${s.cDone} réalisés sur ${s.cNeed} applicables · ${s.cc.nc} non conformes, ${s.cc.s} à surveiller. Un contrôle non conforme ou à surveiller peut ouvrir un constat prérempli.</div></div><span class="sp"></span>
     <button class="btn" data-act="imp-xlsx" data-v="cur">${IC.ul}Importer le kit prérempli (DSN)</button></div>
   <div class="tools"><input type="search" id="q" placeholder="Rechercher (thème, règle, article, n°)" value="${esc(ui.q)}">
-    <div class="seg">${[['app', 'Applicables'], ['todo', 'À réaliser'], ['ko', 'À traiter'], ['miss', 'Pièces incomplètes'], ['all', 'Tous']].map(([k, l]) => `<button class="${ui.cf === k ? 'on' : ''}" data-act="cf" data-v="${k}">${l}</button>`).join('')}</div>
+    <div class="seg">${[['app', 'Applicables'], ['todo', 'À réaliser'], ['ko', 'À traiter'], ['all', 'Tous']].map(([k, l]) => `<button class="${ui.cf === k ? 'on' : ''}" data-act="cf" data-v="${k}">${l}</button>`).join('')}</div>
     <button class="btn ghost" data-act="xc-add">${IC.plus}Contrôle</button></div>
   ${body || '<div class="card empty"><b>Aucun contrôle ne correspond</b>Changez le filtre ou la recherche.</div>'}`;
 }
-const MISSING = ['', 'dem', 'part', 'abs'];
-function ctlMissing(d, c) { return ((c.pieces || '').match(/P\d+|X\d+/g) || []).filter(id => { const p = allP(d).find(q => q.id === id); return p && pApp(d, p) && MISSING.includes(pS(d, id).st || ''); }); }
 function ctlRow(d, c) {
   const x = cS(d, c.id), r = cres(x.r), app = cApp(d, c), open = ui.open.has('c' + c.id);
   const links = d.constats.filter(k => k.ctl === c.id);
   const nEnt = d.entites.filter(e => num(e.eff) >= (c.seuil || 0)).length;
   const pcs = (c.pieces || '').match(/P\d+|X\d+/g) || [];
-  const miss = app ? ctlMissing(d, c) : [], asm = x.asm;
-  const pTag = asm ? ' · <span class="tag" style="background:var(--vio-soft);color:var(--vio)" title="Poursuivi malgré des pièces incomplètes">en l\'état (assumé)</span>' : miss.length ? ' · <span class="tag" style="background:var(--todo-soft);color:var(--todo)" title="' + esc(miss.join(', ')) + '">' + plural(miss.length, 'pièce incomplète', 'pièces incomplètes') + '</span>' : '';
   return `<div class="it ${x.r === 'so' ? 'na' : ''} ${app ? '' : 'off'}" id="ctl-${esc(c.id)}">
     <div class="ir"><button class="box ${['c', 's', 'nc'].includes(x.r) ? 'on' : ''}" data-act="ctick" data-v="${esc(c.id)}" aria-label="Conforme" title="Cocher = conforme">${['c', 's', 'nc'].includes(x.r) ? '✓' : ''}</button>
-      <div data-act="toggle" data-v="c${esc(c.id)}" style="cursor:pointer"><div class="t">${esc(c.ctl)}</div><div class="h"><span class="tag">${esc(c.id)}</span> ${c.mod !== 'Socle' ? `<span class="tag mod">${esc(c.mod)}</span> ` : ''}${esc(c.theme)}${c.dsn ? ' · <span style="color:var(--vio)">test DSN</span>' : ''}${links.length ? ` · <b style="color:var(--stop)">${plural(links.length, 'constat')}</b>` : ''}${x.com ? ' · ' + esc(x.com) : ''}${pTag}${app ? '' : ' · hors périmètre'}</div></div>
+      <div data-act="toggle" data-v="c${esc(c.id)}" style="cursor:pointer"><div class="t">${esc(c.ctl)}</div><div class="h"><span class="tag">${esc(c.id)}</span> ${c.mod !== 'Socle' ? `<span class="tag mod">${esc(c.mod)}</span> ` : ''}${esc(c.theme)}${c.dsn ? ' · <span style="color:var(--vio)">test DSN</span>' : ''}${links.length ? ` · <b style="color:var(--stop)">${plural(links.length, 'constat')}</b>` : ''}${x.com ? ' · ' + esc(x.com) : ''}${app ? '' : ' · hors périmètre'}</div></div>
       <button class="chip c-${r[2]}" data-act="toggle" data-v="c${esc(c.id)}">${r[1]}</button>
       <div class="dts">${x.ent ? esc(x.ent) : ''}</div>
       <button class="icon" data-act="toggle" data-v="c${esc(c.id)}" aria-label="Détail" style="${open ? 'transform:rotate(180deg)' : ''}">${IC.more}</button></div>
@@ -440,10 +440,6 @@ function ctlRow(d, c) {
       <dl class="kv"><dt>Attendu</dt><dd>${esc(c.att)}</dd><dt>Source</dt><dd>${esc(c.src)}</dd><dt>Population</dt><dd>${esc(c.pop)}${c.seuil ? ' · sociétés de ' + c.seuil + ' salariés et plus' + (d.entites.length ? ' (' + nEnt + ' sur ' + d.entites.length + ')' : '') : ''}</dd>
       <dt>Risque</dt><dd>${esc(c.risque)}</dd>${c.dsn ? `<dt>Test DSN</dt><dd>${esc(c.dsn)}</dd>` : ''}
       <dt>Pièces</dt><dd class="lnk">${pcs.map(id => { const pp = allP(d).find(p => p.id === id); const st = pst(pS(d, id).st); return pp ? `<span class="chip c-${st[2]}" title="${esc(pp.lib)}">${esc(id)} · ${st[1]}</span>` : esc(id); }).join(' ') || esc(c.pieces)}</dd></dl>
-      ${asm ? `<div class="info small" style="background:var(--vio-soft);color:var(--vio)"><b>Contrôle poursuivi en l'état</b> le ${fD(asm.d)}${asm.p ? ' (pièces alors incomplètes : ' + esc(asm.p) + ')' : ''}. Motif : ${esc(asm.m || 'non précisé')}. <button class="btn sm ghost" data-act="asm-del" data-v="${esc(c.id)}">Retirer</button></div>`
-        : miss.length ? `<div class="info small" style="background:var(--todo-soft)"><b>${plural(miss.length, 'pièce manquante ou partielle', 'pièces manquantes ou partielles')}</b> : ${miss.map(id => esc(id) + ' (' + pst(pS(d, id).st)[1].toLowerCase() + ')').join(', ')}. Si elles ne sont pas bloquantes, vous pouvez poursuivre le contrôle en l'état. Le motif est tracé dans le journal et repris dans les limites du rapport.
-          <div class="grid" style="margin-top:8px"><label class="fld w2"><span>Motif (pourquoi ce n'est pas bloquant)</span><input id="asm-${esc(c.id)}" placeholder="ex. DSN exhaustives disponibles ; le registre ne change pas la conclusion"></label></div>
-          <button class="btn sm" data-act="asm-set" data-v="${esc(c.id)}">Poursuivre en l'état (assumé)</button></div>` : ''}
       <div class="grid"><label class="fld"><span>Réf. feuille de travail</span><input data-b="ct.${c.id}.ft" value="${esc(x.ft || '')}"></label>
       <label class="fld"><span>Société(s) concernée(s)</span><input data-b="ct.${c.id}.ent" value="${esc(x.ent || '')}"></label>
       <label class="fld w2"><span>Commentaire</span><input data-b="ct.${c.id}.com" value="${esc(x.com || '')}"></label></div>
@@ -581,8 +577,7 @@ function buildReport(d) {
     if (inc('methode')) { M.push({t: 'h3', x: 'Méthode'}); txt('methode'); }
     if (inc('limites')) {
       M.push({t: 'h3', x: 'Limites'}); txt('limites');
-      const asm = s.C.filter(c => cS(d, c.id).asm && (cS(d, c.id).r || 'nt') !== 'so');
-      if (asm.length) { M.push({t: 'p', x: plural(asm.length, 'contrôle a été mené', 'contrôles ont été menés') + ' malgré des pièces incomplètes, celles-ci n\'étant pas jugées déterminantes pour la conclusion :'}); asm.forEach(c => { const z = cS(d, c.id).asm; M.push({t: 'li', b: c.id + ' · ' + c.ctl + '.', x: (z.p ? 'Pièces incomplètes : ' + z.p + '. ' : '') + (z.m ? z.m.replace(/\.?$/, '.') : '')}); }); }
+      if (s.asm.length) { M.push({t: 'p', x: plural(s.asm.length, 'pièce manquante ou partielle a été jugée', 'pièces manquantes ou partielles ont été jugées') + ' non bloquante' + (s.asm.length > 1 ? 's' : '') + ' pour la suite des travaux :'}); s.asm.forEach(p => { const x = pS(d, p.id); M.push({t: 'li', b: p.lib + ' (' + pst(x.st)[1].toLowerCase() + ').', x: x.asm.m ? x.asm.m.replace(/\.?$/, '.') : ''}); }); }
     }
   }
   if (inc('carto')) {
@@ -620,7 +615,7 @@ function buildReport(d) {
   if (inc('manquantes')) {
     H('Pièces manquantes et points à confirmer'); txt('manquantes');
     const miss = s.P.filter(p => ['', 'dem', 'part', 'abs'].includes(pS(d, p.id).st || ''));
-    if (miss.length) { M.push({t: 'h3', x: 'Pièces à obtenir'}); M.push({t: 'table', head: ['Pièce', 'Statut', 'Société', 'Commentaire'], w: [3.4, 1.1, 1, 2.2], rows: miss.map(p => [p.lib, pst(pS(d, p.id).st)[1], pS(d, p.id).ent || '', pS(d, p.id).com || ''])}); M.push({t: 'small', x: s.pGot + ' pièces exploitées sur ' + s.pNeed + ' attendues.'}); }
+    if (miss.length) { M.push({t: 'h3', x: 'Pièces à obtenir'}); M.push({t: 'table', head: ['Pièce', 'Statut', 'Société', 'Commentaire'], w: [3.4, 1.1, 1, 2.2], rows: miss.map(p => [p.lib, pst(pS(d, p.id).st)[1] + (pAsm(d, p.id) ? ' (assumée)' : ''), pS(d, p.id).ent || '', [pS(d, p.id).com, pAsm(d, p.id) && pS(d, p.id).asm.m ? 'Non bloquante : ' + pS(d, p.id).asm.m : ''].filter(Boolean).join(' · ')])}); M.push({t: 'small', x: s.pGot + ' pièces exploitées sur ' + s.pNeed + ' attendues.'}); }
     const tbc = s.C.filter(c => cS(d, c.id).r === 's' && !d.constats.some(k => k.ctl === c.id)).map(c => c.ctl + (cS(d, c.id).com ? ' : ' + lcFirst(cS(d, c.id).com) : '') + ' (' + c.id + ').');
     sorted.filter(x => x.c.conf).forEach(x => tbc.push(x.c.conf.replace(/\.?$/, '') + ' (constat ' + (x.i + 1) + ').'));
     if (tbc.length) { M.push({t: 'h3', x: 'Points à confirmer avec le client'}); M.push({t: 'ul', items: tbc}); }
@@ -651,7 +646,7 @@ function proposal(d, k) {
     case 'perim': return nE ? `Le périmètre couvre ${plural(nE, 'société')}${[...new Set(d.entites.map(e => e.idcc).filter(Boolean))].length ? ', relevant ' + ([...new Set(d.entites.map(e => e.idcc).filter(Boolean))].length > 1 ? 'des IDCC ' : 'de l\'IDCC ') + [...new Set(d.entites.map(e => e.idcc).filter(Boolean))].join(', ') : ''}.` : 'Le périmètre couvre une société.';
     case 'sources': return `Les travaux reposent sur les pièces remises par le client au ${fD(today())} : ${s.pGot} pièces exploitées sur ${s.pNeed} attendues${s.pc.part ? ', dont ' + plural(s.pc.part, 'pièce partielle', 'pièces partielles') : ''}.`;
     case 'methode': return 'Les contrôles suivent le référentiel du kit d\'audit social du cabinet (version 2), qui associe à chaque contrôle sa règle, sa source et les pièces requises. Les tests possibles à partir des DSN mensuelles ont porté sur 100 % des salariés : cumul des heures supplémentaires, contrats à durée déterminée, temps partiel, salariés présents dans plusieurs sociétés, taux de cotisations par société et qualité des déclarations.\n\nLes contrôles documentaires ont été menés par sondage sur un échantillon de dossiers (10 % de l\'effectif par société, 5 au moins, 15 au plus), et sur 100 % des salariés protégés, cadres dirigeants et forfaits jours. Le chiffrage multiplie l\'écart mensuel par le nombre de mois concernés, dans la limite de la prescription applicable, puis applique un taux de charges patronales de ' + Math.round(num(m.taux) * 100) + ' %.';
-    case 'limites': return 'Nos travaux reposent sur les pièces communiquées, sans vérification de leur exhaustivité. Les sources citées sont des points d\'entrée, à vérifier dans leur version en vigueur. Les montants sont des estimations d\'exposition et non des calculs de rappel définitifs.' + (s.relance.length + s.pc.abs ? '\n\n' + (s.relance.length + s.pc.abs > 1 ? (s.relance.length + s.pc.abs) + ' pièces attendues n\'ont pas été reçues' : 'Une pièce attendue n\'a pas été reçue') + ' : les contrôles correspondants restent à compléter (partie « Pièces manquantes et points à confirmer »).' : '');
+    case 'limites': return 'Nos travaux reposent sur les pièces communiquées, sans vérification de leur exhaustivité. Les sources citées sont des points d\'entrée, à vérifier dans leur version en vigueur. Les montants sont des estimations d\'exposition et non des calculs de rappel définitifs.' + (s.relance.length + s.P.filter(p => pS(d, p.id).st === 'abs' && !pAsm(d, p.id)).length ? '\n\n' + (s.relance.length + s.P.filter(p => pS(d, p.id).st === 'abs' && !pAsm(d, p.id)).length > 1 ? (s.relance.length + s.P.filter(p => pS(d, p.id).st === 'abs' && !pAsm(d, p.id)).length) + ' pièces attendues n\'ont pas été reçues' : 'Une pièce attendue n\'a pas été reçue') + ' : les contrôles correspondants restent à compléter (partie « Pièces manquantes et points à confirmer »).' : '');
     case 'carto': return 'Le tableau ci-dessous classe les constats par criticité et donne pour chacun l\'exposition estimée.';
     case 'detail': return '';
     case 'conformes': return 'Les contrôles suivants n\'appellent pas d\'observation.';
@@ -1254,12 +1249,21 @@ const A = {
   pbulk: el => { const G = ui.pgrp && ui.pgrp[+el.dataset.v]; if (!G || !G.ids.length) return;
     modal(`<div class="modal" style="max-width:520px"><div class="modal-h"><h3>État du bloc « ${esc(G.g)} »</h3><button class="icon" data-act="close" aria-label="Fermer">${IC.x}</button></div><div class="modal-b">
       <p class="small muted" style="margin:0 0 12px">L'état choisi s'applique aux ${plural(G.ids.length, 'pièce affichée', 'pièces affichées')} de ce bloc${ui.q || ui.pf !== 'all' || ui.ent ? ' (selon le filtre en cours)' : ''}. Vous pourrez annuler juste après.</p>
-      <div class="states">${PST.map(s => `<button class="chip c-${s[2]}" data-act="pbulk-set" data-v="${el.dataset.v}" data-s="${s[0]}">${s[1]}</button>`).join('')}</div></div></div>`); },
+      <div class="states">${PST.map(s => `<button class="chip c-${s[2]}" data-act="pbulk-set" data-v="${el.dataset.v}" data-s="${s[0]}">${s[1]}</button>`).join('')}</div>
+      <div style="border-top:1px solid var(--line);margin-top:14px;padding-top:12px"><b class="small">Assumer les pièces manquantes ou partielles du bloc</b><div class="small muted" style="margin:2px 0 8px">Elles gardent leur état mais ne bloquent plus la suite et sortent des relances.</div>
+        <label class="fld"><span>Motif</span><input id="pbulk-m" placeholder="ex. non déterminant pour les contrôles de ce bloc"></label><button class="btn sm" style="margin-top:8px" data-act="pbulk-asm" data-v="${el.dataset.v}">Assumer et poursuivre</button></div></div></div>`); },
   'pbulk-set': el => { const G = ui.pgrp && ui.pgrp[+el.dataset.v]; if (!G) return; const d = D(), st = el.dataset.s, t = today(), old = {};
     G.ids.forEach(id => { const x = pS(d, id); old[id] = {st: x.st || '', dd: x.dd || '', dr: x.dr || ''}; x.st = st; if (['ok', 'part', 'dsn'].includes(st)) x.dr = x.dr || t; if (st === 'dem') x.dd = x.dd || t; });
     if (st === 'dem' && !d.meta.dEnvoi) d.meta.dEnvoi = t;
     log(d, G.g + ' : ' + plural(G.ids.length, 'pièce') + ' passée(s) à « ' + pst(st)[1].toLowerCase() + ' »'); touch(d); closeModal(); render();
     toast(plural(G.ids.length, 'pièce') + ' : ' + pst(st)[1].toLowerCase(), () => { Object.entries(old).forEach(([id, o]) => Object.assign(pS(d, id), o)); log(d, G.g + ' : changement d\'état annulé'); touch(d); render(); }); },
+  'pasm-set': el => { const d = D(), id = el.dataset.v, inp = document.getElementById('pasm-' + id), m = inp ? inp.value.trim() : ''; const x = pS(d, id);
+    x.asm = {d: today(), m}; log(d, id + ' : pièce assumée (' + pst(x.st)[1].toLowerCase() + ')' + (m ? ' : ' + m : '')); touch(d); render(); },
+  'pasm-del': el => { const d = D(), id = el.dataset.v, x = pS(d, id), old = x.asm; delete x.asm; log(d, id + ' : pièce de nouveau attendue'); touch(d); render(); toast('Pièce de nouveau attendue', () => { x.asm = old; touch(d); render(); }); },
+  'pbulk-asm': el => { const G = ui.pgrp && ui.pgrp[+el.dataset.v]; if (!G) return; const d = D(), m = ($('#pbulk-m') || {}).value || '', t = today();
+    const ids = G.ids.filter(id => ['', 'dem', 'part', 'abs'].includes(pS(d, id).st || '') && !pAsm(d, id)); if (!ids.length) { toast('Aucune pièce manquante ou partielle dans ce bloc.'); return; }
+    ids.forEach(id => pS(d, id).asm = {d: t, m: m.trim()}); log(d, G.g + ' : ' + plural(ids.length, 'pièce assumée', 'pièces assumées') + (m.trim() ? ' (' + m.trim() + ')' : '')); touch(d); closeModal(); render();
+    toast(plural(ids.length, 'pièce assumée', 'pièces assumées'), () => { ids.forEach(id => delete pS(d, id).asm); touch(d); render(); }); },
   'bulk-dem': () => { const d = D(), s = stats(d), t = today(); s.aDemander.forEach(p => Object.assign(pS(d, p.id), {st: 'dem', dd: t})); if (!d.meta.dEnvoi) d.meta.dEnvoi = t; markSub(d, 'collecte', 0); log(d, plural(s.aDemander.length, 'pièce') + ' marquée(s) comme demandées'); touch(d); render(); },
   'xp-add': () => {
     modal(`<div class="modal"><div class="modal-h"><h3>Ajouter une pièce</h3><button class="icon" data-act="close" aria-label="Fermer">${IC.x}</button></div><div class="modal-b">
@@ -1279,9 +1283,6 @@ const A = {
   },
   'xc-del': el => { const d = D(); d.xc = d.xc.filter(c => c.id !== el.dataset.v); delete d.ct[el.dataset.v]; touch(d); render(); },
   ctick: el => { const d = D(), id = el.dataset.v, x = cS(d, id); x.r = ['c', 's', 'nc'].includes(x.r) ? 'nt' : 'c'; log(d, id + ' : ' + cres(x.r)[1].toLowerCase()); touch(d); render(); },
-  'asm-set': el => { const d = D(), id = el.dataset.v, c = allC(d).find(y => y.id === id); if (!c) return; const inp = document.getElementById('asm-' + id), m = inp ? inp.value.trim() : '';
-    const miss = ctlMissing(d, c); cS(d, id).asm = {d: today(), m, p: miss.join(', ')}; log(d, id + ' : poursuivi en l\'état malgré ' + plural(miss.length, 'pièce incomplète', 'pièces incomplètes') + (m ? ' (' + m + ')' : '')); touch(d); render(); },
-  'asm-del': el => { const d = D(), id = el.dataset.v, x = cS(d, id), old = x.asm; delete x.asm; log(d, id + ' : poursuite en l\'état retirée'); touch(d); render(); toast('Poursuite en l\'état retirée', () => { x.asm = old; touch(d); render(); }); },
   cset: el => { const d = D(), id = el.dataset.v, x = cS(d, id); x.r = el.dataset.s; log(d, id + ' : ' + cres(x.r)[1].toLowerCase()); touch(d); render(); },
   goctl: el => { const id = el.dataset.v; ui.cf = 'all'; ui.q = ''; ui.open.add('c' + id); const c = allC(D()).find(x => x.id === id); if (c) ui.fold.delete('c-' + c.bloc); closeModal(); go('controles'); setTimeout(() => { const t = document.getElementById('ctl-' + id); if (t) t.scrollIntoView({block: 'center'}); }, 60); },
   gocst: el => { const id = el.dataset.v; ui.open.add('k' + id); go('constats'); setTimeout(() => { const t = document.getElementById('cst-' + id); if (t) t.scrollIntoView({block: 'start'}); }, 60); },
