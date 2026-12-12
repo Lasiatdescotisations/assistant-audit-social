@@ -1,7 +1,7 @@
 {
 'use strict';
 /* ================== Référentiels ================== */
-const VERSION = '0.6.1';
+const VERSION = '0.6.2';
 const STORE = 'antevorta-audit-v1';
 const PST = [ // statuts de pièce
   ['', 'À demander', 'neutral'], ['dem', 'Demandée', 'ask'], ['ok', 'Fournie', 'ok'], ['part', 'Partielle', 'wait'],
@@ -760,7 +760,10 @@ async function toDOCX(M) {
 }
 function toPDF(M) {
   const {jsPDF} = window.jspdf; const doc = new jsPDF({unit: 'mm', format: 'a4'});
-  const cl = s => String(s ?? '').replace(/[  ]/g, ' ').replace(/≤/g, '<=').replace(/≥/g, '>=').replace(/→/g, '->').replace(/[‘’]/g, "'").replace(/[“”]/g, '"').replace(/œ/g, 'oe').replace(/Œ/g, 'OE').replace(/…/g, '...').replace(/[–—]/g, '-');
+  // Les polices standard de jsPDF ne connaissent que le jeu Windows-1252 : un seul caractère hors de ce jeu fait basculer la ligne en UTF-16 (lettres espacées). On normalise.
+  const W1252 = '€‚ƒ„…†‡ˆ‰Š‹ŒŽ‘’“”•–—˜™š›œžŸ';
+  const MAPC = {'≈': 'env.', '≃': 'env.', '∼': '~', '≤': '<=', '≥': '>=', '≠': '<>', '→': '->', '←': '<-', '⇒': '=>', '↔': '<->', '‑': '-', '‐': '-', '−': '-', '‒': '-', '―': '-', '′': "'", '″': '"', '‹': '<', '›': '>', '‚': ',', '„': '"', '✓': 'v', '✔': 'v', '✗': 'x', '☐': '[ ]', '☑': '[x]', '·': '·', 'ﬁ': 'fi', 'ﬂ': 'fl', ' ': ' ', ' ': ' ', ' ': ' ', ' ': ' ', ' ': ' ', ' ': ' ', ' ': ' ', '​': '', '﻿': '', '­': ''};
+  const cl = s => [...String(s ?? '').replace(/[\r\t]/g, ' ')].map(ch => { if (ch in MAPC) return MAPC[ch]; const c = ch.charCodeAt(0); if (c < 32) return ch === '\n' ? ch : ' '; if (c < 256 || W1252.includes(ch)) return ch; const b = ch.normalize('NFD').replace(/[̀-ͯ]/g, ''); return b && b.charCodeAt(0) < 256 ? b : '?'; }).join('');
   const hex = h => [parseInt(h.slice(0, 2), 16), parseInt(h.slice(2, 4), 16), parseInt(h.slice(4, 6), 16)];
   const tc = h => doc.setTextColor(...hex(h)), fc = h => doc.setFillColor(...hex(h)), dc = h => doc.setDrawColor(...hex(h));
   const ML = 18, TW = 174, TOP = 20, BOT = 276; let y = TOP;
@@ -840,11 +843,11 @@ function toPDF(M) {
     y += th;
     b.rows.forEach(r => {
       const L = wrap(r[1], VW, 8.1), h = L.length * 3.95 + 3;
-      if (y + h > BOT) newPage();
+      if (y + Math.min(h, 12) > BOT) newPage();
       font(7.6, 'bold', '5A6B7B'); doc.text(cl(r[0]), ML + 2.5, y + 4.4);
-      font(8.1); L.forEach((l, i) => doc.text(l, ML + LW + 2, y + 4.4 + i * 3.95));
-      dc('D5DBE1'); doc.setLineWidth(0.15); doc.line(ML, y + h, ML + TW, y + h); doc.setLineWidth(0.2);
-      y += h;
+      let yy = y; L.forEach(l => { if (yy + 5.4 > BOT) { newPage(); yy = y; font(7.6, 'bold', '5A6B7B'); doc.text(cl(r[0]) + ' (suite)', ML + 2.5, y + 4.4); } font(8.1); doc.text(l, ML + LW + 2, yy + 4.4); yy += 3.95; });
+      y = yy + 3;
+      dc('D5DBE1'); doc.setLineWidth(0.15); doc.line(ML, y, ML + TW, y); doc.setLineWidth(0.2);
     });
     y += 5;
   };
