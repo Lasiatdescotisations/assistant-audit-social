@@ -285,6 +285,8 @@ table.t2{border-collapse:collapse;width:100%;font-size:13px}
 .doc ul{margin:0 0 8px;padding-left:20px}
 .doc .stamp{display:inline-block;font:700 11px var(--sans);letter-spacing:.08em;color:#c2362b;border:1.5px solid #c2362b;border-radius:4px;padding:2px 8px;margin-bottom:12px}
 .doc .stamp.ok{color:#0d6656;border-color:#0d6656}
+.asm-b{display:inline-block;font:600 11px var(--sans);color:var(--vio);border:1.5px solid var(--vio);border-radius:999px;padding:1px 8px;background:var(--vio-soft)}
+.asm-k{font:600 12px var(--sans);color:var(--vio);margin-left:10px;vertical-align:middle}
 .asmrow{display:flex;gap:10px;align-items:flex-end;margin:0 0 10px}.asmrow .fld{flex:1}
 .doc{font:12.5px/1.5 Arial,Helvetica,sans-serif!important;padding:0 0 30px!important;overflow:hidden}
 .doc>*:not(.rp-cov){margin-left:30px!important;margin-right:30px!important}
@@ -874,7 +876,7 @@ var PptxGenJS=(S=>{function p(e,l,s,n){return new(s=s||Promise)(function(a,A){fu
 <script>{
 'use strict';
 /* ================== Référentiels ================== */
-const VERSION = '0.6.6';
+const VERSION = '0.6.7';
 const STORE = 'antevorta-audit-v1';
 const PST = [ // statuts de pièce
   ['', 'À demander', 'neutral'], ['dem', 'Demandée', 'ask'], ['ok', 'Fournie', 'ok'], ['part', 'Partielle', 'wait'],
@@ -1117,6 +1119,7 @@ function vDossiers() {
 /* ================== Vue Tableau de bord ================== */
 function vTableau() {
   const d = D(), s = stats(d), m = d.meta;
+  const pn = st => s.P.filter(p => (pS(d, p.id).st || '') === st && !pAsm(d, p.id)).length;
   const segs = (parts, tot) => parts.map(([n, c]) => `<i style="width:${tot ? 100 * n / tot : 0}%;background:${c}"></i>`).join('');
   const dl = deadlines(d);
   const steps = ETAPES.map((e, i) => {
@@ -1131,12 +1134,12 @@ function vTableau() {
   return `<div class="head"><div><h1 class="pg">${esc(m.code || 'Dossier sans code')}</h1><div class="sub">${esc(TYPES[m.type].l)}${m.type === 'th' && m.theme ? ' : ' + esc(m.theme) : ''} · pour ${esc(m.dest)}${m.d1 ? ' · période du ' + fD(m.d1) + ' au ' + fD(m.d2) : ''} · ${plural(d.entites.length, 'société')}, effectif ${effectif(d) || 'non renseigné'}</div></div><span class="sp"></span>
     <button class="btn" data-act="exp-json" data-v="${d.id}">${IC.dl}Exporter le dossier</button><button class="btn primary" data-act="go" data-v="redaction">Rédiger le rapport</button></div>
     <div class="kpis">
-      <a class="card kpi" href="#pieces"><span class="k">Collecte des pièces</span><span class="v">${s.pGot}<small> / ${s.pNeed}</small></span>
-        <div class="track">${segs([[s.pc.ok + s.pc.dsn, 'var(--accent)'], [s.pc.part, 'var(--todo)'], [s.pc.dem, 'var(--inv)'], [s.pc.abs, 'var(--stop)']], s.pNeed)}</div>
-        <span class="s">${s.pc.part} partielles · ${s.pc.dem} demandées · ${s.pc.abs} absentes · ${s.pc[''] } à demander</span></a>
+      <a class="card kpi" href="#pieces"><span class="k">Collecte des pièces</span><span class="v">${s.pGot}<small> / ${s.pNeed}</small>${s.asm.length ? `<span class="asm-k">+ ${s.asm.length} assumée${s.asm.length > 1 ? 's' : ''}</span>` : ''}</span>
+        <div class="track">${segs([[s.pc.ok + s.pc.dsn, 'var(--accent)'], [s.asm.length, 'repeating-linear-gradient(135deg,var(--vio) 0 3px,var(--vio-soft) 3px 6px)'], [pn('part'), 'var(--todo)'], [pn('dem'), 'var(--inv)'], [pn('abs'), 'var(--stop)']], s.pNeed)}</div>
+        <span class="s">${[s.asm.length ? `<b style="color:var(--vio)">${s.asm.length} assumée${s.asm.length > 1 ? 's' : ''}</b>` : '', pn('part') + ' partielle' + (pn('part') > 1 ? 's' : ''), pn('dem') + ' demandée' + (pn('dem') > 1 ? 's' : ''), pn('abs') + ' absente' + (pn('abs') > 1 ? 's' : ''), pn('') + ' à demander'].filter(Boolean).join(' · ')}${s.asm.length ? ' (hors assumées)' : ''}</span></a>
       <a class="card kpi" href="#controles"><span class="k">Contrôles réalisés</span><span class="v">${s.cDone}<small> / ${s.cNeed}</small></span>
         <div class="track">${segs([[s.cc.c, 'var(--accent)'], [s.cc.s, 'var(--todo)'], [s.cc.nc, 'var(--stop)']], s.cNeed)}</div>
-        <span class="s">${s.cc.c} conformes · ${s.cc.s} à surveiller · ${s.cc.nc} non conformes</span></a>
+        <span class="s">${s.cc.c} conformes · ${s.cc.s} à surveiller · ${s.cc.nc} non conformes${s.cc.so ? ` · <b style="color:var(--muted)">${s.cc.so} écarté${s.cc.so > 1 ? 's' : ''} (sans objet)</b>` : ''}</span></a>
       <a class="card kpi" href="#constats"><span class="k">Exposition estimée</span><span class="v">${eur(s.tot)}</span>
         <div class="track">${segs(CRIT.map(k => [s.byCrit[k[0]].n, CRCOL[k[0]]]), d.constats.length)}</div>
         <span class="s">${plural(d.constats.length, 'constat')}, charges incluses (${Math.round(num(m.taux) * 100)} %)</span></a>
@@ -1240,7 +1243,7 @@ function vPieces() {
     const app = items.filter(p => pApp(d, p)), got = app.filter(p => ['ok', 'dsn', 'na'].includes(pS(d, p.id).st) || pAsm(d, p.id)).length;
     return sec('p-' + g, esc(g), items.map(p => pieceRow(d, p, lim)).join(''), `<button class="btn sm ghost" data-act="pbulk" data-v="${gi}" title="Affecter un même état à toutes les pièces du bloc" ${app.length ? '' : 'disabled'}>État du bloc</button><span class="cnt">${got}/${app.length}</span>${minibar(got, app.length)}`);
   }).join('');
-  return `<div class="head"><div><h1 class="pg">Pièces</h1><div class="sub">${s.pGot} reçues sur ${s.pNeed} attendues${lim ? ' · date limite ' + fD(lim) + ' (' + relLbl(lim) + ')' : ''}. Cochez une pièce dès qu'elle est fournie ; ouvrez-la pour les dates et le détail.</div></div><span class="sp"></span>
+  return `<div class="head"><div><h1 class="pg">Pièces</h1><div class="sub">${s.pGot} reçues sur ${s.pNeed} attendues${s.asm.length ? ', ' + s.asm.length + ' assumée' + (s.asm.length > 1 ? 's' : '') : ''}${lim ? ' · date limite ' + fD(lim) + ' (' + relLbl(lim) + ')' : ''}. Cochez une pièce fournie ; ouvrez-la pour le détail.</div></div><span class="sp"></span>
     <button class="btn" data-act="mail" data-v="init">${IC.mail}Demande initiale</button><button class="btn primary" data-act="mail" data-v="rel" ${s.relance.length ? '' : 'disabled'}>${IC.mail}Relancer (${s.relance.length})</button></div>
   <div class="tools"><input type="search" id="q" placeholder="Rechercher une pièce (libellé, n°, domaine)" value="${esc(ui.q)}">
     <div class="seg">${[['app', 'Attendues'], ['wait', 'En attente'], ['abs', 'Absentes'], ['all', 'Toutes']].map(([k, l]) => `<button class="${ui.pf === k ? 'on' : ''}" data-act="pf" data-v="${k}">${l}</button>`).join('')}</div>
@@ -1256,10 +1259,11 @@ function pieceRow(d, p, lim) {
   if (x.dr && ['ok', 'part', 'dsn'].includes(x.st)) dts = 'reçue le ' + fDs(x.dr);
   else if (waiting) { const ref = x.drl || lim; dts = (x.dd ? 'demandée le ' + fDs(x.dd) : 'demandée') + (ref ? `<br><span class="${ref < today() ? 'late' : diffDays(ref, today()) <= 3 ? 'soon' : ''}">${x.drl ? 'relance' : 'limite'} ${fDs(ref)}</span>` : ''); }
   if (x.n) dts += `<br><span class="muted">${plural(x.n, 'relance')}</span>`;
+  if (asm) dts = `<span class="asm-b" title="Assumée le ${fD(x.asm.d)}${x.asm.m ? ' : ' + esc(x.asm.m) : ''}">✓ Assumée</span>` + (dts ? '<br>' + dts : '');
   return `<div class="it ${x.st === 'na' ? 'na' : ''} ${app ? '' : 'off'}">
     <div class="ir"><button class="box ${['ok', 'dsn'].includes(x.st) ? 'on' : ''}" data-act="ptick" data-v="${esc(p.id)}" aria-label="Fournie">${['ok', 'dsn'].includes(x.st) ? '✓' : ''}</button>
       <div data-act="toggle" data-v="p${esc(p.id)}" style="cursor:pointer"><div class="t">${esc(p.lib)}</div><div class="h"><span class="tag">${esc(p.id)}</span> ${p.mod !== 'Socle' ? `<span class="tag mod">${esc(p.mod)}</span> ` : ''}${p.seuil ? `<span class="tag">≥ ${p.seuil} sal.</span> ` : ''}${esc(p.prec)}${x.ent ? ' · <b>' + esc(x.ent) + '</b>' : ''}${x.com ? ' · ' + esc(x.com) : ''}${app ? '' : ' · hors périmètre'}</div></div>
-      <button class="chip c-${asm ? 'ok2' : st[2]}" data-act="toggle" data-v="p${esc(p.id)}" ${asm ? `title="Assumée : ${esc(x.asm.m || 'non bloquante')}"` : ''}>${st[1]}${asm ? ' · assumée' : ''}</button>
+      <button class="chip c-${st[2]}" data-act="toggle" data-v="p${esc(p.id)}">${st[1]}</button>
       <div class="dts">${dts}</div>
       <button class="icon" data-act="toggle" data-v="p${esc(p.id)}" aria-label="Détail" style="${open ? 'transform:rotate(180deg)' : ''}">${IC.more}</button></div>
     ${open ? `<div class="exp"><div class="states">${PST.map(s => `<button class="chip c-${s[2]} ${s[0] === (x.st || '') ? 'on' : ''}" data-act="pset" data-v="${esc(p.id)}" data-s="${s[0]}">${s[1]}</button>`).join('')}</div>
