@@ -873,7 +873,7 @@ var PptxGenJS=(S=>{function p(e,l,s,n){return new(s=s||Promise)(function(a,A){fu
 <script>{
 'use strict';
 /* ================== Référentiels ================== */
-const VERSION = '0.6.3';
+const VERSION = '0.6.4';
 const STORE = 'antevorta-audit-v1';
 const PST = [ // statuts de pièce
   ['', 'À demander', 'neutral'], ['dem', 'Demandée', 'ask'], ['ok', 'Fournie', 'ok'], ['part', 'Partielle', 'wait'],
@@ -1229,10 +1229,12 @@ function vPieces() {
   };
   const groups = [...new Set(allP(d).map(p => p.dom))];
   const lim = dLim(d);
+  ui.pgrp = [];
   const body = groups.map(g => {
     const items = allP(d).filter(p => p.dom === g && filt(p)); if (!items.length) return '';
+    const gi = ui.pgrp.push({g, ids: items.filter(p => pApp(d, p)).map(p => p.id)}) - 1;
     const app = items.filter(p => pApp(d, p)), got = app.filter(p => ['ok', 'dsn', 'na'].includes(pS(d, p.id).st)).length;
-    return sec('p-' + g, esc(g), items.map(p => pieceRow(d, p, lim)).join(''), `<span class="cnt">${got}/${app.length}</span>${minibar(got, app.length)}`);
+    return sec('p-' + g, esc(g), items.map(p => pieceRow(d, p, lim)).join(''), `<button class="btn sm ghost" data-act="pbulk" data-v="${gi}" title="Affecter un même état à toutes les pièces du bloc" ${app.length ? '' : 'disabled'}>État du bloc</button><span class="cnt">${got}/${app.length}</span>${minibar(got, app.length)}`);
   }).join('');
   return `<div class="head"><div><h1 class="pg">Pièces</h1><div class="sub">${s.pGot} reçues sur ${s.pNeed} attendues${lim ? ' · date limite ' + fD(lim) + ' (' + relLbl(lim) + ')' : ''}. Cochez une pièce dès qu'elle est fournie ; ouvrez-la pour les dates et le détail.</div></div><span class="sp"></span>
     <button class="btn" data-act="mail" data-v="init">${IC.mail}Demande initiale</button><button class="btn primary" data-act="mail" data-v="rel" ${s.relance.length ? '' : 'disabled'}>${IC.mail}Relancer (${s.relance.length})</button></div>
@@ -2108,6 +2110,15 @@ const A = {
   pf: el => { ui.pf = el.dataset.v; render(); }, cf: el => { ui.cf = el.dataset.v; render(); },
   ptick: el => { const d = D(), id = el.dataset.v, x = pS(d, id); const was = ['ok', 'dsn'].includes(x.st); x.st = was ? 'dem' : 'ok'; if (!was) x.dr = x.dr || today(); log(d, id + ' : ' + pst(x.st)[1].toLowerCase()); touch(d); render(); },
   pset: el => { const d = D(), id = el.dataset.v, x = pS(d, id); x.st = el.dataset.s; if (['ok', 'part', 'dsn'].includes(x.st)) x.dr = x.dr || today(); if (x.st === 'dem') x.dd = x.dd || today(); log(d, id + ' : ' + pst(x.st)[1].toLowerCase()); touch(d); render(); },
+  pbulk: el => { const G = ui.pgrp && ui.pgrp[+el.dataset.v]; if (!G || !G.ids.length) return;
+    modal(`<div class="modal" style="max-width:520px"><div class="modal-h"><h3>État du bloc « ${esc(G.g)} »</h3><button class="icon" data-act="close" aria-label="Fermer">${IC.x}</button></div><div class="modal-b">
+      <p class="small muted" style="margin:0 0 12px">L'état choisi s'applique aux ${plural(G.ids.length, 'pièce affichée', 'pièces affichées')} de ce bloc${ui.q || ui.pf !== 'all' || ui.ent ? ' (selon le filtre en cours)' : ''}. Vous pourrez annuler juste après.</p>
+      <div class="states">${PST.map(s => `<button class="chip c-${s[2]}" data-act="pbulk-set" data-v="${el.dataset.v}" data-s="${s[0]}">${s[1]}</button>`).join('')}</div></div></div>`); },
+  'pbulk-set': el => { const G = ui.pgrp && ui.pgrp[+el.dataset.v]; if (!G) return; const d = D(), st = el.dataset.s, t = today(), old = {};
+    G.ids.forEach(id => { const x = pS(d, id); old[id] = {st: x.st || '', dd: x.dd || '', dr: x.dr || ''}; x.st = st; if (['ok', 'part', 'dsn'].includes(st)) x.dr = x.dr || t; if (st === 'dem') x.dd = x.dd || t; });
+    if (st === 'dem' && !d.meta.dEnvoi) d.meta.dEnvoi = t;
+    log(d, G.g + ' : ' + plural(G.ids.length, 'pièce') + ' passée(s) à « ' + pst(st)[1].toLowerCase() + ' »'); touch(d); closeModal(); render();
+    toast(plural(G.ids.length, 'pièce') + ' : ' + pst(st)[1].toLowerCase(), () => { Object.entries(old).forEach(([id, o]) => Object.assign(pS(d, id), o)); log(d, G.g + ' : changement d\'état annulé'); touch(d); render(); }); },
   'bulk-dem': () => { const d = D(), s = stats(d), t = today(); s.aDemander.forEach(p => Object.assign(pS(d, p.id), {st: 'dem', dd: t})); if (!d.meta.dEnvoi) d.meta.dEnvoi = t; markSub(d, 'collecte', 0); log(d, plural(s.aDemander.length, 'pièce') + ' marquée(s) comme demandées'); touch(d); render(); },
   'xp-add': () => {
     modal(`<div class="modal"><div class="modal-h"><h3>Ajouter une pièce</h3><button class="icon" data-act="close" aria-label="Fermer">${IC.x}</button></div><div class="modal-b">
