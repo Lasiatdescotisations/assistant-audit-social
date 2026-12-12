@@ -873,7 +873,7 @@ var PptxGenJS=(S=>{function p(e,l,s,n){return new(s=s||Promise)(function(a,A){fu
 <script>{
 'use strict';
 /* ================== Référentiels ================== */
-const VERSION = '0.6.4';
+const VERSION = '0.6.5';
 const STORE = 'antevorta-audit-v1';
 const PST = [ // statuts de pièce
   ['', 'À demander', 'neutral'], ['dem', 'Demandée', 'ask'], ['ok', 'Fournie', 'ok'], ['part', 'Partielle', 'wait'],
@@ -1276,6 +1276,7 @@ function vControles() {
     if (ui.cf === 'app' && !app) return false;
     if (ui.cf === 'todo' && !(app && r === 'nt')) return false;
     if (ui.cf === 'ko' && !(app && ['s', 'nc'].includes(r))) return false;
+    if (ui.cf === 'miss' && !(app && !cS(d, c.id).asm && ctlMissing(d, c).length)) return false;
     return !q || (c.id + ' ' + c.theme + ' ' + c.ctl + ' ' + c.att + ' ' + c.src).toLowerCase().includes(q);
   };
   const blocs = [...new Set(allC(d).map(c => c.bloc))];
@@ -1288,18 +1289,22 @@ function vControles() {
   return `<div class="head"><div><h1 class="pg">Contrôles</h1><div class="sub">${s.cDone} réalisés sur ${s.cNeed} applicables · ${s.cc.nc} non conformes, ${s.cc.s} à surveiller. Un contrôle non conforme ou à surveiller peut ouvrir un constat prérempli.</div></div><span class="sp"></span>
     <button class="btn" data-act="imp-xlsx" data-v="cur">${IC.ul}Importer le kit prérempli (DSN)</button></div>
   <div class="tools"><input type="search" id="q" placeholder="Rechercher (thème, règle, article, n°)" value="${esc(ui.q)}">
-    <div class="seg">${[['app', 'Applicables'], ['todo', 'À réaliser'], ['ko', 'À traiter'], ['all', 'Tous']].map(([k, l]) => `<button class="${ui.cf === k ? 'on' : ''}" data-act="cf" data-v="${k}">${l}</button>`).join('')}</div>
+    <div class="seg">${[['app', 'Applicables'], ['todo', 'À réaliser'], ['ko', 'À traiter'], ['miss', 'Pièces incomplètes'], ['all', 'Tous']].map(([k, l]) => `<button class="${ui.cf === k ? 'on' : ''}" data-act="cf" data-v="${k}">${l}</button>`).join('')}</div>
     <button class="btn ghost" data-act="xc-add">${IC.plus}Contrôle</button></div>
   ${body || '<div class="card empty"><b>Aucun contrôle ne correspond</b>Changez le filtre ou la recherche.</div>'}`;
 }
+const MISSING = ['', 'dem', 'part', 'abs'];
+function ctlMissing(d, c) { return ((c.pieces || '').match(/P\d+|X\d+/g) || []).filter(id => { const p = allP(d).find(q => q.id === id); return p && pApp(d, p) && MISSING.includes(pS(d, id).st || ''); }); }
 function ctlRow(d, c) {
   const x = cS(d, c.id), r = cres(x.r), app = cApp(d, c), open = ui.open.has('c' + c.id);
   const links = d.constats.filter(k => k.ctl === c.id);
   const nEnt = d.entites.filter(e => num(e.eff) >= (c.seuil || 0)).length;
   const pcs = (c.pieces || '').match(/P\d+|X\d+/g) || [];
+  const miss = app ? ctlMissing(d, c) : [], asm = x.asm;
+  const pTag = asm ? ' · <span class="tag" style="background:var(--vio-soft);color:var(--vio)" title="Poursuivi malgré des pièces incomplètes">en l\'état (assumé)</span>' : miss.length ? ' · <span class="tag" style="background:var(--todo-soft);color:var(--todo)" title="' + esc(miss.join(', ')) + '">' + plural(miss.length, 'pièce incomplète', 'pièces incomplètes') + '</span>' : '';
   return `<div class="it ${x.r === 'so' ? 'na' : ''} ${app ? '' : 'off'}" id="ctl-${esc(c.id)}">
     <div class="ir"><button class="box ${['c', 's', 'nc'].includes(x.r) ? 'on' : ''}" data-act="ctick" data-v="${esc(c.id)}" aria-label="Conforme" title="Cocher = conforme">${['c', 's', 'nc'].includes(x.r) ? '✓' : ''}</button>
-      <div data-act="toggle" data-v="c${esc(c.id)}" style="cursor:pointer"><div class="t">${esc(c.ctl)}</div><div class="h"><span class="tag">${esc(c.id)}</span> ${c.mod !== 'Socle' ? `<span class="tag mod">${esc(c.mod)}</span> ` : ''}${esc(c.theme)}${c.dsn ? ' · <span style="color:var(--vio)">test DSN</span>' : ''}${links.length ? ` · <b style="color:var(--stop)">${plural(links.length, 'constat')}</b>` : ''}${x.com ? ' · ' + esc(x.com) : ''}${app ? '' : ' · hors périmètre'}</div></div>
+      <div data-act="toggle" data-v="c${esc(c.id)}" style="cursor:pointer"><div class="t">${esc(c.ctl)}</div><div class="h"><span class="tag">${esc(c.id)}</span> ${c.mod !== 'Socle' ? `<span class="tag mod">${esc(c.mod)}</span> ` : ''}${esc(c.theme)}${c.dsn ? ' · <span style="color:var(--vio)">test DSN</span>' : ''}${links.length ? ` · <b style="color:var(--stop)">${plural(links.length, 'constat')}</b>` : ''}${x.com ? ' · ' + esc(x.com) : ''}${pTag}${app ? '' : ' · hors périmètre'}</div></div>
       <button class="chip c-${r[2]}" data-act="toggle" data-v="c${esc(c.id)}">${r[1]}</button>
       <div class="dts">${x.ent ? esc(x.ent) : ''}</div>
       <button class="icon" data-act="toggle" data-v="c${esc(c.id)}" aria-label="Détail" style="${open ? 'transform:rotate(180deg)' : ''}">${IC.more}</button></div>
@@ -1307,6 +1312,10 @@ function ctlRow(d, c) {
       <dl class="kv"><dt>Attendu</dt><dd>${esc(c.att)}</dd><dt>Source</dt><dd>${esc(c.src)}</dd><dt>Population</dt><dd>${esc(c.pop)}${c.seuil ? ' · sociétés de ' + c.seuil + ' salariés et plus' + (d.entites.length ? ' (' + nEnt + ' sur ' + d.entites.length + ')' : '') : ''}</dd>
       <dt>Risque</dt><dd>${esc(c.risque)}</dd>${c.dsn ? `<dt>Test DSN</dt><dd>${esc(c.dsn)}</dd>` : ''}
       <dt>Pièces</dt><dd class="lnk">${pcs.map(id => { const pp = allP(d).find(p => p.id === id); const st = pst(pS(d, id).st); return pp ? `<span class="chip c-${st[2]}" title="${esc(pp.lib)}">${esc(id)} · ${st[1]}</span>` : esc(id); }).join(' ') || esc(c.pieces)}</dd></dl>
+      ${asm ? `<div class="info small" style="background:var(--vio-soft);color:var(--vio)"><b>Contrôle poursuivi en l'état</b> le ${fD(asm.d)}${asm.p ? ' (pièces alors incomplètes : ' + esc(asm.p) + ')' : ''}. Motif : ${esc(asm.m || 'non précisé')}. <button class="btn sm ghost" data-act="asm-del" data-v="${esc(c.id)}">Retirer</button></div>`
+        : miss.length ? `<div class="info small" style="background:var(--todo-soft)"><b>${plural(miss.length, 'pièce manquante ou partielle', 'pièces manquantes ou partielles')}</b> : ${miss.map(id => esc(id) + ' (' + pst(pS(d, id).st)[1].toLowerCase() + ')').join(', ')}. Si elles ne sont pas bloquantes, vous pouvez poursuivre le contrôle en l'état. Le motif est tracé dans le journal et repris dans les limites du rapport.
+          <div class="grid" style="margin-top:8px"><label class="fld w2"><span>Motif (pourquoi ce n'est pas bloquant)</span><input id="asm-${esc(c.id)}" placeholder="ex. DSN exhaustives disponibles ; le registre ne change pas la conclusion"></label></div>
+          <button class="btn sm" data-act="asm-set" data-v="${esc(c.id)}">Poursuivre en l'état (assumé)</button></div>` : ''}
       <div class="grid"><label class="fld"><span>Réf. feuille de travail</span><input data-b="ct.${c.id}.ft" value="${esc(x.ft || '')}"></label>
       <label class="fld"><span>Société(s) concernée(s)</span><input data-b="ct.${c.id}.ent" value="${esc(x.ent || '')}"></label>
       <label class="fld w2"><span>Commentaire</span><input data-b="ct.${c.id}.com" value="${esc(x.com || '')}"></label></div>
@@ -1442,7 +1451,11 @@ function buildReport(d) {
       if (got.length) M.push({t: 'ul', items: got.map(p => p.lib + (pS(d, p.id).st === 'part' ? ' (partielle)' : '') + (pS(d, p.id).ent ? ' : ' + pS(d, p.id).ent : '') + '.')});
     }
     if (inc('methode')) { M.push({t: 'h3', x: 'Méthode'}); txt('methode'); }
-    if (inc('limites')) { M.push({t: 'h3', x: 'Limites'}); txt('limites'); }
+    if (inc('limites')) {
+      M.push({t: 'h3', x: 'Limites'}); txt('limites');
+      const asm = s.C.filter(c => cS(d, c.id).asm && (cS(d, c.id).r || 'nt') !== 'so');
+      if (asm.length) { M.push({t: 'p', x: plural(asm.length, 'contrôle a été mené', 'contrôles ont été menés') + ' malgré des pièces incomplètes, celles-ci n\'étant pas jugées déterminantes pour la conclusion :'}); asm.forEach(c => { const z = cS(d, c.id).asm; M.push({t: 'li', b: c.id + ' · ' + c.ctl + '.', x: (z.p ? 'Pièces incomplètes : ' + z.p + '. ' : '') + (z.m ? z.m.replace(/\.?$/, '.') : '')}); }); }
+    }
   }
   if (inc('carto')) {
     H('Cartographie des risques', true); txt('carto');
@@ -2138,6 +2151,9 @@ const A = {
   },
   'xc-del': el => { const d = D(); d.xc = d.xc.filter(c => c.id !== el.dataset.v); delete d.ct[el.dataset.v]; touch(d); render(); },
   ctick: el => { const d = D(), id = el.dataset.v, x = cS(d, id); x.r = ['c', 's', 'nc'].includes(x.r) ? 'nt' : 'c'; log(d, id + ' : ' + cres(x.r)[1].toLowerCase()); touch(d); render(); },
+  'asm-set': el => { const d = D(), id = el.dataset.v, c = allC(d).find(y => y.id === id); if (!c) return; const inp = document.getElementById('asm-' + id), m = inp ? inp.value.trim() : '';
+    const miss = ctlMissing(d, c); cS(d, id).asm = {d: today(), m, p: miss.join(', ')}; log(d, id + ' : poursuivi en l\'état malgré ' + plural(miss.length, 'pièce incomplète', 'pièces incomplètes') + (m ? ' (' + m + ')' : '')); touch(d); render(); },
+  'asm-del': el => { const d = D(), id = el.dataset.v, x = cS(d, id), old = x.asm; delete x.asm; log(d, id + ' : poursuite en l\'état retirée'); touch(d); render(); toast('Poursuite en l\'état retirée', () => { x.asm = old; touch(d); render(); }); },
   cset: el => { const d = D(), id = el.dataset.v, x = cS(d, id); x.r = el.dataset.s; log(d, id + ' : ' + cres(x.r)[1].toLowerCase()); touch(d); render(); },
   goctl: el => { const id = el.dataset.v; ui.cf = 'all'; ui.q = ''; ui.open.add('c' + id); const c = allC(D()).find(x => x.id === id); if (c) ui.fold.delete('c-' + c.bloc); closeModal(); go('controles'); setTimeout(() => { const t = document.getElementById('ctl-' + id); if (t) t.scrollIntoView({block: 'center'}); }, 60); },
   gocst: el => { const id = el.dataset.v; ui.open.add('k' + id); go('constats'); setTimeout(() => { const t = document.getElementById('cst-' + id); if (t) t.scrollIntoView({block: 'start'}); }, 60); },
