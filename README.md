@@ -19,7 +19,7 @@ Page web autonome qui accompagne un audit social et paie : dossiers multiples, p
 
 ## Modifier
 - `src/page.html` : structure et styles ; `src/app.js` : logique ; `src/kit.json` : pièces et contrôles issus du kit v2 ; `src/firebase-config.json` : projet Firebase.
-- `python3 build.py` réassemble `index.html` (JSZip 3.10.1 et jsPDF 2.5.1 inclus dans `lib/`, licences MIT).
+- `python3 build.py` réassemble `index.html` (JSZip 3.10.1, jsPDF 2.5.1 et PptxGenJS 4.0.1 inclus dans `lib/`, licences MIT).
 
 ## Confidentialité
 Ne jamais versionner de données client : pas d'export JSON de dossier ni de kit prérempli dans ce dépôt.

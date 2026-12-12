@@ -285,6 +285,24 @@ table.t2{border-collapse:collapse;width:100%;font-size:13px}
 .doc ul{margin:0 0 8px;padding-left:20px}
 .doc .stamp{display:inline-block;font:700 11px var(--sans);letter-spacing:.08em;color:#c2362b;border:1.5px solid #c2362b;border-radius:4px;padding:2px 8px;margin-bottom:12px}
 .doc .stamp.ok{color:#0d6656;border-color:#0d6656}
+.doc{font:12.5px/1.5 Arial,Helvetica,sans-serif!important;padding:0 0 30px!important;overflow:hidden}
+.doc>*:not(.rp-cov){margin-left:30px!important;margin-right:30px!important}
+.doc h2{font:700 18px Arial,sans-serif!important;color:#1f4e79!important;border:0!important;padding:0!important;margin-top:26px!important}
+.doc h2.brk{border-top:1px dashed #d5dbe1!important;padding-top:22px!important}
+.doc h3{font:700 13.5px Arial,sans-serif!important}
+.doc ul{padding-left:18px}.doc li{margin-bottom:3px}
+.rp-cov{margin-bottom:10px}
+.rp-band{background:#1f4e79;color:#fff;padding:34px 30px 26px}
+.rp-brand{font-size:11.5px;opacity:.9;margin-bottom:22px}.rp-t{font:700 26px/1.2 Arial,sans-serif}.rp-s{color:#dce6f0;font-size:14px;margin:6px 0 18px}
+.rp-stamp{display:inline-block;background:#c0392b;color:#fff;font:700 11px Arial,sans-serif;padding:6px 14px;border-radius:4px}.rp-stamp.ok{background:#2e7d4f}
+.doc table.rp-info{margin:18px 30px 8px;width:calc(100% - 60px);border:0}.rp-info th,.rp-info td{border:0!important;border-bottom:1px solid #d5dbe1!important;background:none!important;font-weight:400;padding:5px 4px!important}.rp-info th{color:#555;width:26%}
+.rp-toc{margin:14px 30px 0;font-size:12px}.rp-toc ul{margin:4px 0 0}
+.rp-kpi{display:grid;grid-template-columns:repeat(4,1fr);background:#eef2f6;border-top:2.5px solid #1f4e79;margin:8px 0 14px}.rp-kpi div{padding:8px 10px}.rp-kpi span{display:block;font:700 10px Arial,sans-serif;color:#5a6b7b}.rp-kpi b{font-size:19px}
+.doc table.rp-tb{border:0}.rp-tb th{background:#eef2f6!important;border:0!important;border-bottom:1.5px solid #1f4e79!important;font-size:11px;color:#33475b}.rp-tb td{border:0!important;border-bottom:1px solid #d5dbe1!important}.rp-tb tr.tot td{font-weight:700}
+.rp-cst{border-left:5px solid;margin:12px 0}.rp-ch{display:flex;gap:10px;justify-content:space-between;padding:6px 10px;font-weight:700}.rp-ch em{font-style:normal;font-size:11px;white-space:nowrap}
+.rp-cst table{margin:0!important;border:0}.rp-cst th{width:24%;background:none!important;border:0!important;border-bottom:1px solid #d5dbe1!important;color:#5a6b7b;font-size:11px}.rp-cst td{border:0!important;border-bottom:1px solid #d5dbe1!important}
+.rp-small{font-size:11px;color:#777;margin-top:-6px!important}
+@media print{.doc>*:not(.rp-cov){margin-left:0!important;margin-right:0!important}.doc h2.brk{break-before:page;border:0!important;padding-top:0!important}.rp-cov{break-after:page}.rp-cst{break-inside:avoid}}
 .rv{display:grid;grid-template-columns:22px minmax(0,1fr) auto;gap:8px;align-items:start;padding:7px 0;border-bottom:1px solid var(--line);font-size:13.5px}
 .rv.l .rt{color:var(--muted);text-decoration:line-through}
 .rv small{display:block;color:var(--muted);font-size:11.5px}
@@ -343,6 +361,7 @@ table.t2{border-collapse:collapse;width:100%;font-size:13px}
 <input type="file" id="file-xlsx" accept=".xlsx" hidden>
 <script>/*JSZIP*/</script>
 <script>/*JSPDF*/</script>
+<script>/*PPTX*/</script>
 <script>const KIT=/*KIT*/;</script>
 <script>const FB_DEFAULT=/*FBCFG*/;</script>
 <script>const KIT_XLSX="/*KITXLSX*/";</script>

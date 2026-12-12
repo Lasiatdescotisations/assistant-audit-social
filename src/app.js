@@ -1,7 +1,7 @@
 {
 'use strict';
 /* ================== Référentiels ================== */
-const VERSION = '0.5.0';
+const VERSION = '0.6.0';
 const STORE = 'antevorta-audit-v1';
 const PST = [ // statuts de pièce
   ['', 'À demander', 'neutral'], ['dem', 'Demandée', 'ask'], ['ok', 'Fournie', 'ok'], ['part', 'Partielle', 'wait'],
@@ -48,6 +48,7 @@ const REDAC = [
   ['detail', 'Constats détaillés', 'Reprend chaque constat : constat, fondement, référence, chiffrage, recommandation.'],
   ['conformes', 'Points conformes', 'Reprend les contrôles « Conforme ».'],
   ['manquantes', 'Pièces manquantes et points à confirmer', 'Reprend les pièces non reçues et les contrôles « À surveiller » sans constat.'],
+  ['plan', 'Plan d\'action', 'Reprend les recommandations des constats, classées par échéance.'],
   ['conclusion', 'Conclusion', 'Texte libre.']];
 
 /* ================== Outils ================== */
@@ -473,6 +474,7 @@ function cstCard(d, c, i) {
         <label class="fld"><span>Estimation forfaitaire (€)</span><input data-b="${b}forfait" data-cc="${c.id}" value="${esc(c.forfait)}" inputmode="decimal"></label></div>
       <div class="calc" data-calc="box-${c.id}">${calcBox(d, c)}</div>
       <label class="fld"><span>Recommandation</span><textarea data-b="${b}reco" style="min-height:60px">${esc(c.reco)}</textarea></label>
+      <label class="fld"><span>À confirmer</span><input data-b="${b}conf" value="${esc(c.conf || '')}" placeholder="Pièce ou information à obtenir pour confirmer le constat"></label>
       <div class="grid"><label class="fld"><span>Responsable</span><input data-b="${b}resp" value="${esc(c.resp)}" placeholder="Paie client, DRH…"></label>
         <label class="fld"><span>Échéance</span><input data-b="${b}ech" value="${esc(c.ech)}" placeholder="${esc(crit ? crit[1] : '')}"></label>
         <label class="fld"><span>Suivi</span><select data-b="${b}suivi" data-rr="1">${SUIVI.map(x => `<option ${x === c.suivi ? 'selected' : ''}>${x}</option>`).join('')}</select></label></div>
@@ -489,13 +491,13 @@ function newConstat(d, ctlId) {
   const x = c ? cS(d, c.id) : {};
   const risque = c && RISQUES.some(r => r[0] === c.risque) ? c.risque : 'Rappel de salaire';
   return {id: uid(), ctl: ctlId || '', titre: c ? c.theme + ' : ' + c.ctl.charAt(0).toLowerCase() + c.ctl.slice(1) : '', ent: x.ent || '', sal: '', risque,
-    crit: x.r === 'nc' ? 'Significatif' : 'Modéré', ecart: '', mois: '', presc: '', forfait: '', constat: x.com || '', fond: c ? c.att + ' (' + c.src + ').' : '', reco: '', resp: '', ech: '', suivi: 'À traiter'};
+    crit: x.r === 'nc' ? 'Significatif' : 'Modéré', ecart: '', mois: '', presc: '', forfait: '', constat: x.com || '', fond: c ? c.att + ' (' + c.src + ').' : '', reco: '', conf: '', resp: '', ech: '', suivi: 'À traiter'};
 }
 
 /* ================== Vue Rédaction ================== */
 function rdBlocks(d) {
   const inc = k => d.redac.inc[k] !== false;
-  return REDAC.map(([k, l, h]) => ({k, l, h, inc: inc(k), auto: ['carto', 'detail'].includes(k) ? d.constats.length > 0 : false}));
+  return REDAC.map(([k, l, h]) => ({k, l, h, inc: inc(k), auto: ['carto', 'detail', 'plan'].includes(k) ? d.constats.length > 0 : false}));
 }
 function vRedaction() {
   const d = D(), s = stats(d);
@@ -505,7 +507,7 @@ function vRedaction() {
       <div class="auto">${esc(b.h)}</div></div></div>`).join('');
   const rv = d.rv.map(r => `<div class="rv ${r.st === 'l' ? 'l' : ''}"><input type="checkbox" data-act="rv-tg" data-v="${r.id}" ${r.st === 'l' ? 'checked' : ''} aria-label="Levé"><div><span class="rt">${esc(r.t)}</span><small>${esc(r.cible ? r.cible + ' · ' : '')}ouvert le ${fD(r.d)}${r.ech ? ' · échéance ' + fD(r.ech) : ''}${r.dl ? ' · levé le ' + fD(r.dl) : ''}</small></div><button class="icon" data-act="rv-del" data-v="${r.id}" aria-label="Supprimer">${IC.x}</button></div>`).join('');
   return `<div class="head"><div><h1 class="pg">Rédaction</h1><div class="sub">Chaque bloc devient une partie du rapport. Les tableaux (sociétés, constats, pièces, points conformes) sont repris automatiquement ; vous ajoutez le texte. L'aperçu se met à jour pendant la saisie.</div></div><span class="sp"></span>
-    <button class="btn" data-act="export" data-v="txt">${IC.dl}Texte</button><button class="btn" data-act="export" data-v="docx">${IC.dl}Word</button><button class="btn primary" data-act="export" data-v="pdf">${IC.dl}PDF</button>${window.self === window.top ? `<button class="btn ghost" data-act="print">Imprimer</button>` : ''}</div>
+    <button class="btn" data-act="export" data-v="txt">${IC.dl}Texte</button><button class="btn" data-act="export" data-v="docx">${IC.dl}Word</button><button class="btn" data-act="export" data-v="pptx">${IC.dl}PowerPoint</button><button class="btn primary" data-act="export" data-v="pdf">${IC.dl}PDF</button>${window.self === window.top ? `<button class="btn ghost" data-act="print">Imprimer</button>` : ''}</div>
   <div class="rd"><div>
     ${blocks}
     <h2>Revue et visa</h2><div class="card pad" style="display:grid;gap:10px">
@@ -522,75 +524,105 @@ function refreshPreview() { const el = $('#preview'); if (el) el.innerHTML = toH
 
 /* ================== Modèle de rapport ================== */
 const paras = t => String(t || '').split(/\n\s*\n/).map(x => x.trim()).filter(Boolean);
+const NAVY = '1F4E79';
+const RC = {Critique: {c: 'B42318', bg: 'FDE4E1', bar: 'C0392B'}, Significatif: {c: 'B85410', bg: 'FDEBDD', bar: 'D97A2B'}, 'Modéré': {c: '8F6B00', bg: 'FBF1CC', bar: 'C9A227'}, 'Amélioration': {c: '2E7D4F', bg: 'E3F1E7', bar: '2E7D4F'}};
+const rc = k => RC[k] || {c: '333333', bg: 'EEF2F6', bar: '888888'};
+const firstSentence = t => { const s = String(t || '').trim().replace(/\s+/g, ' '); const m = s.match(/^.{25,}?[.!?](?=\s|$)/); return m ? m[0] : s; };
+const lcFirst = s => s ? s.charAt(0).toLowerCase() + s.slice(1) : '';
 function buildReport(d) {
   const m = d.meta, s = stats(d), M = [], inc = k => d.redac.inc[k] !== false, txt = k => paras(d.redac[k]).forEach(p => M.push({t: 'p', x: p}));
   const typeL = TYPES[m.type].l + (m.type === 'th' && m.theme ? ' : ' + m.theme : '');
   M.title = 'Rapport d\'audit ' + (m.type === 'th' ? 'thématique' : m.type === 'dd' ? 'social (due diligence)' : 'social et paie');
-  M.sub = [m.code || 'Client', m.d1 ? 'période du ' + fD(m.d1) + ' au ' + fD(m.d2) : ''].filter(Boolean).join(' · ');
-  M.cabinet = m.cabinet; M.visa = d.visa.date ? 'Visé par ' + (d.visa.nom || m.associe) + ' le ' + fD(d.visa.date) : ''; M.code = m.code || '';
-  M.push({t: 'kv', rows: [['Client', m.code || '—'], ['Mission', typeL], ['Destinataire', m.dest], ['Période', m.d1 ? 'Du ' + fD(m.d1) + ' au ' + fD(m.d2) : '—'],
-    ['Périmètre', plural(d.entites.length, 'société') + (effectif(d) ? ', effectif de référence ' + effectif(d) : '')], ['Statut', M.visa || 'Projet établi à partir des pièces reçues au ' + fD(today()) + '.'],
-    ['Confidentialité', 'Salariés désignés par leurs initiales ; sociétés désignées par un code.']]});
-  let n = 0; const H = l => M.push({t: 'h2', x: (++n) + '. ' + l});
+  M.mission = m.type === 'th' ? 'Audit thématique' : m.type === 'dd' ? 'Due diligence sociale' : 'Audit social et paie';
+  const per = m.d1 ? 'Période du ' + fD(m.d1) + ' au ' + fD(m.d2) : '';
+  M.sub = [[m.code, m.libelle].filter(Boolean).join(' · ') || 'Client', per].filter(Boolean).join(' · ');
+  M.cabinet = m.cabinet; M.code = m.code || '';
+  M.visa = d.visa.date ? 'Visé par ' + (d.visa.nom || m.associe || 'l\'associé') + ' le ' + fD(d.visa.date) : '';
+  M.date = fD(d.visa.date || today());
+  M.footer = [M.code, M.mission, (M.visa ? 'Rapport du ' : 'Projet de rapport du ') + M.date, 'Confidentiel'].filter(Boolean).join(' · ');
+  M.stamp = M.visa ? 'Rapport visé' : 'PROJET · document de travail';
+  M.conf = 'Document confidentiel. Salariés désignés par leurs initiales.' + (M.visa ? '' : ' Ne pas diffuser en l\'état.');
+  M.brand = [m.cabinet, M.mission].filter(Boolean).join(' · ');
+  M.info = [['Client', [m.code, m.libelle].filter(Boolean).join(' : ') || '—'], ['Mission', typeL], ['Période', m.d1 ? 'Du ' + fD(m.d1) + ' au ' + fD(m.d2) : '—'], ['Destinataire', m.dest || '—'],
+    ['Périmètre', plural(d.entites.length || 1, 'société') + (effectif(d) ? ', effectif de référence ' + effectif(d) : '')],
+    ['Statut', M.visa || 'Projet établi à partir des pièces reçues au ' + fD(today()) + '. Les montants sont des estimations d\'exposition.'],
+    ['Confidentialité', 'Salariés désignés par leurs initiales ; sociétés désignées par un code.']];
+  let n = 0; const H = (l, brk) => M.push({t: 'h2', x: (++n) + '. ' + l, brk: !!brk});
   const sorted = d.constats.map((c, i) => ({c, i, k: calc(d, c)}));
+  const critIdx = c => { const i = CRIT.findIndex(k => k[0] === c); return i < 0 ? 9 : i; };
   if (inc('synth')) {
-    H('Synthèse'); txt('synth');
-    const pr = sorted.filter(x => ['Critique', 'Significatif'].includes(x.c.crit)).sort((a, b) => CRIT.findIndex(k => k[0] === a.c.crit) - CRIT.findIndex(k => k[0] === b.c.crit) || b.k.total - a.k.total).slice(0, 4);
-    if (pr.length) { M.push({t: 'h3', x: 'Les priorités'}); pr.forEach(x => M.push({t: 'li', x: x.c.titre + ' (' + x.c.crit.toLowerCase() + (x.k.total ? ', ' + eur(x.k.total) : '') + ').'})); }
-    if (d.constats.length && !(d.redac.synth || '').trim()) M.push({t: 'p', x: plural(d.constats.length, 'constat') + ', pour une exposition estimée à ' + eur(s.tot) + ', charges patronales incluses.'});
+    H('Synthèse', true); txt('synth');
+    if (!(d.redac.synth || '').trim()) M.push({t: 'p', x: d.constats.length ? 'L\'audit relève ' + plural(d.constats.length, 'constat') + ', pour une exposition chiffrée d\'environ ' + eur(s.tot) + ', charges patronales incluses.' : 'Aucun constat n\'est relevé à ce stade.'});
+    const cs = (s.byCrit.Critique?.n || 0) + (s.byCrit.Significatif?.n || 0);
+    M.push({t: 'kpi', items: [['Constats', String(d.constats.length)], ['Critiques et significatifs', String(cs)], ['Exposition chiffrée', eur(s.tot)], ['Contrôles réalisés', s.cDone + ' / ' + s.cNeed]]});
+    const pr = sorted.filter(x => ['Critique', 'Significatif'].includes(x.c.crit)).sort((a, b) => critIdx(a.c.crit) - critIdx(b.c.crit) || b.k.total - a.k.total).slice(0, 5);
+    if (pr.length) { M.push({t: 'h3', x: pr.length > 1 ? 'Les ' + ['', '', 'deux', 'trois', 'quatre', 'cinq'][pr.length] + ' priorités' : 'La priorité'}); pr.forEach(x => M.push({t: 'li', b: (x.c.titre || 'Constat') + '.', x: firstSentence(x.c.constat) + (x.k.total ? ' Exposition estimée : ' + eur(x.k.total) + '.' : '')})); }
   }
   if (inc('contexte')) { H('Contexte et objectifs'); txt('contexte'); }
   if (inc('perim') || inc('sources') || inc('methode') || inc('limites')) {
-    H('Périmètre, sources et méthode');
-    if (inc('perim')) { M.push({t: 'h3', x: 'Sociétés'}); txt('perim'); if (d.entites.length) M.push({t: 'table', head: ['Code', 'SIREN', 'APE', 'IDCC', 'Effectif'], num: [4], rows: d.entites.map(e => [e.code, e.siren, e.ape, e.idcc, e.eff])}); }
+    H('Périmètre, sources et méthode', true);
+    if (inc('perim')) { M.push({t: 'h3', x: 'Sociétés'}); txt('perim'); if (d.entites.length) M.push({t: 'table', head: ['Code', 'SIREN', 'IDCC', 'Effectif', 'Code APE', 'Données remises'], num: [3], w: [1, 1.5, .8, .9, 1, 3.2], rows: d.entites.map(e => [e.code, e.siren, e.idcc, e.eff, e.ape, e.rem])}); }
     if (inc('sources')) {
       M.push({t: 'h3', x: 'Sources'}); txt('sources');
       const got = s.P.filter(p => ['ok', 'part', 'dsn'].includes(pS(d, p.id).st));
-      if (got.length) M.push({t: 'ul', items: got.map(p => p.lib + (pS(d, p.id).st === 'part' ? ' (partielle)' : '') + (pS(d, p.id).ent ? ' : ' + pS(d, p.id).ent : ''))});
+      if (got.length) M.push({t: 'ul', items: got.map(p => p.lib + (pS(d, p.id).st === 'part' ? ' (partielle)' : '') + (pS(d, p.id).ent ? ' : ' + pS(d, p.id).ent : '') + '.')});
     }
     if (inc('methode')) { M.push({t: 'h3', x: 'Méthode'}); txt('methode'); }
     if (inc('limites')) { M.push({t: 'h3', x: 'Limites'}); txt('limites'); }
   }
   if (inc('carto')) {
-    H('Cartographie des risques'); txt('carto');
+    H('Cartographie des risques', true); txt('carto');
     if (d.constats.length) {
-      M.push({t: 'table', head: ['N°', 'Constat', 'Société', 'Criticité', 'Risque (€)'], num: [4], rows: sorted.map(x => [String(x.i + 1), x.c.titre, x.c.ent, x.c.crit, x.k.total ? eur(x.k.total) : 'Non chiffré'])});
-      M.push({t: 'table', head: ['Criticité', 'Constats', 'Exposition', 'Échéance'], num: [1, 2], rows: CRIT.map(k => [k[0], String(s.byCrit[k[0]].n), eur(s.byCrit[k[0]].t), k[1]]).concat([['Total', String(d.constats.length), eur(s.tot), '']])});
+      M.push({t: 'table', head: ['Criticité', 'Constats', 'Exposition chiffrée', 'Échéance recommandée'], num: [1, 2], crit: 0, total: true, w: [1.3, .9, 1.4, 2.6], rows: CRIT.map(k => [k[0], String(s.byCrit[k[0]].n), eur(s.byCrit[k[0]].t), k[1]]).concat([['Total', String(d.constats.length), eur(s.tot), '']])});
+      const used = RISQUES.map(r => r[0]).filter(r => d.constats.some(c => c.risque === r));
+      M.push({t: 'h3', x: 'Nombre de constats par nature et criticité'});
+      M.push({t: 'table', head: ['Nature du risque'].concat(CRIT.map(k => k[0]), ['Exposition']), num: [5], heat: true, w: [2.2, 1, 1, 1, 1, 1.2], rows: used.map(r => [r].concat(CRIT.map(k => { const x = d.constats.filter(c => c.risque === r && c.crit === k[0]).length; return x ? String(x) : ''; }), [eur(sorted.filter(x => x.c.risque === r).reduce((a, x) => a + x.k.total, 0))]))});
+      M.push({t: 'h3', x: 'Liste des constats'});
+      M.push({t: 'table', head: ['N°', 'Constat', 'Sociétés', 'Criticité', 'Exposition'], num: [4], crit: 3, w: [.45, 3.4, 1.3, 1.1, 1.1], rows: sorted.map(x => [String(x.i + 1), x.c.titre || 'Constat', x.c.ent, x.c.crit, x.k.total ? eur(x.k.total) : 'Non chiffré'])});
     } else M.push({t: 'p', x: 'Aucun constat à ce stade.'});
   }
   if (inc('detail') && d.constats.length) {
-    H('Constats détaillés'); txt('detail');
+    H('Constats détaillés', true); txt('detail');
     sorted.forEach(x => {
-      const c = x.c, ctl = allC(d).find(y => y.id === c.ctl), crit = CRIT.find(y => y[0] === c.crit);
-      M.push({t: 'h3', x: (x.i + 1) + '. ' + (c.titre || 'Constat') + ' · ' + c.crit});
-      const rows = [];
-      if (c.constat) rows.push(['Constat', c.constat]);
+      const c = x.c, ctl = allC(d).find(y => y.id === c.ctl), crit = CRIT.find(y => y[0] === c.crit), rows = [];
+      rows.push(['Référence', [ctl ? ctl.id : '', c.risque, c.ent].filter(Boolean).join(' · ') || '—']);
+      if (c.constat || c.sal) rows.push(['Constat', [c.constat, c.sal ? 'Salariés concernés : ' + c.sal + '.' : ''].filter(Boolean).join(' ')]);
       if (c.fond) rows.push(['Fondement', c.fond]);
-      if (ctl) rows.push(['Référence', ctl.id + ' · ' + ctl.ctl]);
-      if (c.ent || c.sal) rows.push(['Concerne', [c.ent, c.sal].filter(Boolean).join(' · ')]);
-      if (x.k.total) rows.push(['Chiffrage', (x.k.brut ? eur(num(c.ecart)) + ' par mois × ' + x.k.moisR + ' mois' + (x.k.presc && num(c.mois) > x.k.presc ? ' (prescription ' + x.k.presc + ' mois)' : '') + ' = ' + eur(x.k.brut) + ' brut, soit ' + eur(x.k.charge) + ' chargé' : '') + (x.k.forfait ? (x.k.brut ? ' ; ' : '') + 'estimation forfaitaire ' + eur(x.k.forfait) : '') + '. Risque total : ' + eur(x.k.total) + '.']);
+      if (x.k.total) rows.push(['Chiffrage', (x.k.brut ? eur(num(c.ecart)) + ' par mois × ' + x.k.moisR + ' mois' + (x.k.presc && num(c.mois) > x.k.presc ? ' (prescription ' + x.k.presc + ' mois)' : '') + ' = ' + eur(x.k.brut) + ' brut, soit ' + eur(x.k.charge) + ' charges incluses' : '') + (x.k.forfait ? (x.k.brut ? ' ; ' : '') + 'estimation forfaitaire ' + eur(x.k.forfait) : '') + '. Exposition retenue : ' + eur(x.k.total) + '.']);
       else rows.push(['Chiffrage', 'Non chiffré.']);
       if (c.reco) rows.push(['Recommandation', c.reco]);
-      rows.push(['Plan d\'action', [c.resp, c.ech || (crit ? crit[1] : '')].filter(Boolean).join(' · ') + (c.suivi ? ' · ' + c.suivi : '')]);
-      M.push({t: 'kv', rows});
+      if (c.conf) rows.push(['À confirmer', c.conf]);
+      rows.push(['Plan d\'action', [c.resp, c.ech || (crit ? crit[1] : ''), c.suivi].filter(Boolean).join(' · ')]);
+      M.push({t: 'constat', n: x.i + 1, titre: c.titre || 'Constat', crit: c.crit, total: x.k.total, rows});
     });
   }
   if (inc('conformes')) {
-    H('Points conformes'); txt('conformes');
+    H('Points conformes', true); txt('conformes');
     const ok = s.C.filter(c => cS(d, c.id).r === 'c');
-    if (ok.length) M.push({t: 'ul', items: ok.map(c => c.theme + ' : ' + c.ctl.charAt(0).toLowerCase() + c.ctl.slice(1) + (cS(d, c.id).com ? ' (' + cS(d, c.id).com + ')' : '') + '.')});
+    ok.forEach(c => M.push({t: 'li', b: c.theme + '.', x: c.ctl + (cS(d, c.id).com ? ' : ' + lcFirst(cS(d, c.id).com) : '') + '.'}));
+    if (!ok.length) M.push({t: 'p', x: 'Aucun contrôle n\'est encore classé conforme.'});
   }
   if (inc('manquantes')) {
     H('Pièces manquantes et points à confirmer'); txt('manquantes');
     const miss = s.P.filter(p => ['', 'dem', 'part', 'abs'].includes(pS(d, p.id).st || ''));
-    if (miss.length) { M.push({t: 'h3', x: 'Pièces à obtenir'}); M.push({t: 'ul', items: miss.map(p => p.lib + ' (' + pst(pS(d, p.id).st)[1].toLowerCase() + ')' + (pS(d, p.id).com ? ' : ' + pS(d, p.id).com : ''))}); }
-    const tbc = s.C.filter(c => cS(d, c.id).r === 's' && !d.constats.some(k => k.ctl === c.id));
-    if (tbc.length) { M.push({t: 'h3', x: 'Points à confirmer'}); M.push({t: 'ul', items: tbc.map(c => c.id + ' · ' + c.ctl + (cS(d, c.id).com ? ' : ' + cS(d, c.id).com : ''))}); }
+    if (miss.length) { M.push({t: 'h3', x: 'Pièces à obtenir'}); M.push({t: 'table', head: ['Pièce', 'Statut', 'Société', 'Commentaire'], w: [3.4, 1.1, 1, 2.2], rows: miss.map(p => [p.lib, pst(pS(d, p.id).st)[1], pS(d, p.id).ent || '', pS(d, p.id).com || ''])}); M.push({t: 'small', x: s.pGot + ' pièces exploitées sur ' + s.pNeed + ' attendues.'}); }
+    const tbc = s.C.filter(c => cS(d, c.id).r === 's' && !d.constats.some(k => k.ctl === c.id)).map(c => c.ctl + (cS(d, c.id).com ? ' : ' + lcFirst(cS(d, c.id).com) : '') + ' (' + c.id + ').');
+    sorted.filter(x => x.c.conf).forEach(x => tbc.push(x.c.conf.replace(/\.?$/, '') + ' (constat ' + (x.i + 1) + ').'));
+    if (tbc.length) { M.push({t: 'h3', x: 'Points à confirmer avec le client'}); M.push({t: 'ul', items: tbc}); }
     const nt = s.C.filter(c => (cS(d, c.id).r || 'nt') === 'nt').length;
     if (nt) M.push({t: 'p', x: plural(nt, 'contrôle applicable reste', 'contrôles applicables restent') + ' à réaliser.'});
   }
+  if (inc('plan') && d.constats.length) {
+    H('Plan d\'action', true); txt('plan');
+    M.push({t: 'table', head: ['Échéance', 'Action', 'Constat', 'Responsable'], w: [1.3, 4, .8, 1.3], crit: -1, rows: sorted.slice().sort((a, b) => critIdx(a.c.crit) - critIdx(b.c.crit) || a.i - b.i).map(x => { const k = CRIT.find(y => y[0] === x.c.crit); return [x.c.ech || (k ? k[1] : ''), x.c.reco || x.c.titre, String(x.i + 1), x.c.resp || ''] })});
+  }
   if (inc('conclusion') && (d.redac.conclusion || '').trim()) { H('Conclusion'); txt('conclusion'); }
-  M.push({t: 'note', x: 'Les sources citées sont des points d\'entrée, à vérifier dans leur version en vigueur. Les montants sont des estimations d\'exposition, charges patronales incluses selon l\'hypothèse retenue (' + Math.round(num(m.taux) * 100) + ' %), hors majorations de retard ; ce ne sont pas des calculs de rappel définitifs.'});
+  M.push({t: 'h2', x: 'Annexe. Hypothèses de chiffrage', brk: d.constats.length > 0});
+  const hyp = ['Charges patronales : ' + Math.round(num(m.taux) * 100) + ' % du brut, hypothèse moyenne à ajuster selon la réduction générale et le taux AT.'];
+  [...new Set(d.constats.map(c => c.risque))].forEach(r => { const R = RISQUES.find(x => x[0] === r); if (R) hyp.push(r + ' : ' + (R[1] ? 'prescription de ' + R[1] + ' mois' : 'pas de prescription retenue') + ' (' + R[2] + ').'); });
+  hyp.push('Les montants sont des estimations d\'exposition, hors majorations de retard et pénalités ; ce ne sont pas des calculs de rappel définitifs.', 'Les risques non chiffrés ne sont pas compris dans le total.', 'Les sources citées sont des points d\'entrée, à vérifier dans leur version en vigueur.');
+  M.push({t: 'ul', items: hyp});
+  M.toc = M.filter(b => b.t === 'h2').map(b => b.x);
   return M;
 }
 function proposal(d, k) {
@@ -609,6 +641,7 @@ function proposal(d, k) {
     case 'detail': return '';
     case 'conformes': return 'Les contrôles suivants n\'appellent pas d\'observation.';
     case 'manquantes': return 'Les éléments ci-dessous restent à obtenir ou à confirmer avant l\'émission du rapport définitif.';
+    case 'plan': return 'Le plan d\'action reprend les recommandations par ordre de priorité. Les échéances sont indicatives, à arrêter avec la direction.';
     case 'conclusion': return 'Nous restons à votre disposition pour présenter ces constats et vous accompagner dans la mise en œuvre du plan d\'action.';
   }
   return '';
@@ -616,121 +649,329 @@ function proposal(d, k) {
 
 /* ================== Rendus du rapport ================== */
 function toHTML(M) {
-  let h = `${M.cabinet ? `<div class="ds">${esc(M.cabinet)}</div>` : ''}<h1>${esc(M.title)}</h1><div class="ds">${esc(M.sub)}</div><div class="stamp ${M.visa ? 'ok' : ''}">${M.visa ? esc(M.visa).toUpperCase() : 'PROJET · DOCUMENT DE TRAVAIL'}</div>`;
+  const cell = (b, r, x, i) => {
+    const cls = (b.num || []).includes(i) ? 'n' : '';
+    if (b.crit === i && RC[x]) return `<td class="${cls}"><b style="color:#${rc(x).c}">${esc(x)}</b></td>`;
+    if (b.heat && i >= 1 && i <= 4 && x) return `<td class="${cls}" style="background:#${rc(CRIT[i - 1][0]).bg}">${esc(x)}</td>`;
+    return `<td class="${cls}">${esc(x)}</td>`;
+  };
+  let h = `<div class="rp-cov"><div class="rp-band">${M.brand ? `<div class="rp-brand">${esc(M.brand)}</div>` : ''}<div class="rp-t">${esc(M.title)}</div><div class="rp-s">${esc(M.sub)}</div><span class="rp-stamp ${M.visa ? 'ok' : ''}">${esc(M.visa || M.stamp)}</span></div>
+    <table class="rp-info">${M.info.map(r => `<tr><th>${esc(r[0])}</th><td>${esc(r[1])}</td></tr>`).join('')}</table>
+    <div class="rp-toc"><b>Sommaire</b><ul>${M.toc.map(x => `<li>${esc(x)}</li>`).join('')}</ul></div></div>`;
   let ul = null;
   for (const b of M) {
     if (b.t !== 'li' && ul) { h += '<ul>' + ul + '</ul>'; ul = null; }
-    if (b.t === 'h2') h += `<h2>${esc(b.x)}</h2>`;
+    if (b.t === 'h2') h += `<h2 class="${b.brk ? 'brk' : ''}">${esc(b.x)}</h2>`;
     else if (b.t === 'h3') h += `<h3>${esc(b.x)}</h3>`;
     else if (b.t === 'p') h += `<p>${esc(b.x).replace(/\n/g, '<br>')}</p>`;
-    else if (b.t === 'note') h += `<p style="font-size:11.5px;color:#666;margin-top:18px">${esc(b.x)}</p>`;
-    else if (b.t === 'li') ul = (ul || '') + `<li>${esc(b.x)}</li>`;
+    else if (b.t === 'small') h += `<p class="rp-small">${esc(b.x)}</p>`;
+    else if (b.t === 'li') ul = (ul || '') + `<li>${b.b ? `<b>${esc(b.b)}</b> ` : ''}${esc(b.x)}</li>`;
     else if (b.t === 'ul') h += '<ul>' + b.items.map(x => `<li>${esc(x)}</li>`).join('') + '</ul>';
-    else if (b.t === 'kv') h += '<table class="kv2">' + b.rows.map(r => `<tr><th>${esc(r[0])}</th><td>${esc(r[1]).replace(/\n/g, '<br>')}</td></tr>`).join('') + '</table>';
-    else if (b.t === 'table') h += '<table><tr>' + b.head.map((x, i) => `<th class="${(b.num || []).includes(i) ? 'n' : ''}">${esc(x)}</th>`).join('') + '</tr>' + b.rows.map(r => '<tr>' + r.map((x, i) => `<td class="${(b.num || []).includes(i) ? 'n' : ''}">${esc(x)}</td>`).join('') + '</tr>').join('') + '</table>';
+    else if (b.t === 'kpi') h += '<div class="rp-kpi">' + b.items.map(k => `<div><span>${esc(k[0])}</span><b>${esc(k[1])}</b></div>`).join('') + '</div>';
+    else if (b.t === 'table') h += '<table class="rp-tb"><tr>' + b.head.map((x, i) => `<th class="${(b.num || []).includes(i) ? 'n' : ''}">${esc(x)}</th>`).join('') + '</tr>' + b.rows.map((r, ri) => `<tr class="${b.total && ri === b.rows.length - 1 ? 'tot' : ''}">` + r.map((x, i) => cell(b, r, x || '', i)).join('') + '</tr>').join('') + '</table>';
+    else if (b.t === 'constat') { const k = rc(b.crit); h += `<div class="rp-cst" style="border-color:#${k.bar}"><div class="rp-ch" style="background:#${k.bg}"><span>${b.n}. ${esc(b.titre)}</span><em style="color:#${k.c}">${esc(b.crit)}</em></div><table>${b.rows.map(r => `<tr><th>${esc(r[0])}</th><td>${esc(r[1])}</td></tr>`).join('')}</table></div>`; }
   }
   if (ul) h += '<ul>' + ul + '</ul>';
   return h;
 }
 function toTXT(M) {
-  const L = [], wrap = s => s;
-  if (M.cabinet) L.push(M.cabinet);
+  const L = [];
+  if (M.brand) L.push(M.brand);
   L.push(M.title.toUpperCase(), M.sub, M.visa || 'PROJET · DOCUMENT DE TRAVAIL', '');
+  M.info.forEach(r => L.push(r[0] + ' : ' + r[1]));
+  L.push('', 'SOMMAIRE'); M.toc.forEach(x => L.push('  ' + x));
   for (const b of M) {
-    if (b.t === 'h2') L.push('', b.x.toUpperCase(), '='.repeat(Math.min(b.x.length, 70)));
+    if (b.t === 'h2') L.push('', '', b.x.toUpperCase(), '='.repeat(Math.min(b.x.length, 70)));
     else if (b.t === 'h3') L.push('', b.x, '-'.repeat(Math.min(b.x.length, 70)));
-    else if (b.t === 'p' || b.t === 'note') L.push(wrap(b.x), '');
-    else if (b.t === 'li') L.push('  • ' + b.x);
+    else if (b.t === 'p' || b.t === 'small') L.push(b.x, '');
+    else if (b.t === 'li') L.push('  • ' + (b.b ? b.b + ' ' : '') + b.x);
     else if (b.t === 'ul') { b.items.forEach(x => L.push('  • ' + x)); L.push(''); }
-    else if (b.t === 'kv') { b.rows.forEach(r => L.push(r[0] + ' : ' + r[1])); L.push(''); }
+    else if (b.t === 'kpi') { L.push(b.items.map(k => k[0] + ' : ' + k[1]).join('   |   '), ''); }
     else if (b.t === 'table') { L.push(b.head.join(' | ')); b.rows.forEach(r => L.push(r.map(x => x || '').join(' | '))); L.push(''); }
+    else if (b.t === 'constat') { L.push('', b.n + '. ' + b.titre + ' [' + b.crit + ']'); b.rows.forEach(r => L.push('   ' + r[0] + ' : ' + r[1])); }
   }
+  L.push('', '', M.footer);
   return L.join('\r\n');
 }
 function xmlEsc(s) { return String(s ?? '').replace(/[&<>"]/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;'}[c])).replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/g, ''); }
 async function toDOCX(M) {
-  const run = (t, o = {}) => `<w:r><w:rPr>${o.b ? '<w:b/>' : ''}${o.c ? `<w:color w:val="${o.c}"/>` : ''}${o.sz ? `<w:sz w:val="${o.sz}"/>` : ''}</w:rPr>${String(t).split('\n').map((x, i) => (i ? '<w:br/>' : '') + `<w:t xml:space="preserve">${xmlEsc(x)}</w:t>`).join('')}</w:r>`;
-  const par = (t, style, o = {}) => `<w:p><w:pPr>${style ? `<w:pStyle w:val="${style}"/>` : ''}${o.num ? '<w:numPr><w:ilvl w:val="0"/><w:numId w:val="1"/></w:numPr><w:spacing w:after="40"/>' : ''}${o.jc ? `<w:jc w:val="${o.jc}"/>` : ''}</w:pPr>${run(t, o)}</w:p>`;
-  const cell = (t, o = {}) => `<w:tc><w:tcPr>${o.w ? `<w:tcW w:w="${o.w}" w:type="dxa"/>` : ''}${o.fill ? `<w:shd w:val="clear" w:color="auto" w:fill="${o.fill}"/>` : ''}</w:tcPr><w:p><w:pPr><w:spacing w:before="40" w:after="40"/>${o.r ? '<w:jc w:val="right"/>' : ''}</w:pPr>${run(t, {b: o.b, sz: 18})}</w:p></w:tc>`;
-  const tbl = rows => `<w:tbl><w:tblPr><w:tblStyle w:val="Grille"/><w:tblW w:w="5000" w:type="pct"/></w:tblPr>${rows}</w:tbl><w:p/>`;
+  const R = (t, o = {}) => `<w:r><w:rPr>${o.b ? '<w:b/>' : ''}${o.c ? `<w:color w:val="${o.c}"/>` : ''}${o.sz ? `<w:sz w:val="${o.sz}"/><w:szCs w:val="${o.sz}"/>` : ''}${o.shd ? `<w:shd w:val="clear" w:color="auto" w:fill="${o.shd}"/>` : ''}</w:rPr>${String(t).split('\n').map((x, i) => (i ? '<w:br/>' : '') + `<w:t xml:space="preserve">${xmlEsc(x)}</w:t>`).join('')}</w:r>`;
+  const P = (runs, o = {}) => `<w:p><w:pPr>${o.style ? `<w:pStyle w:val="${o.style}"/>` : ''}${o.brk ? '<w:pageBreakBefore/>' : ''}${o.keep ? '<w:keepNext/>' : ''}${o.num ? '<w:numPr><w:ilvl w:val="0"/><w:numId w:val="1"/></w:numPr>' : ''}<w:spacing w:before="${o.before ?? (o.style ? 0 : 0)}" w:after="${o.after ?? (o.num ? 50 : 110)}"/>${o.tabs ? `<w:tabs><w:tab w:val="right" w:pos="${o.tabs}"/></w:tabs>` : ''}${o.jc ? `<w:jc w:val="${o.jc}"/>` : ''}</w:pPr>${Array.isArray(runs) ? runs.join('') : String(runs).startsWith('<w:r>') ? runs : R(runs, o)}</w:p>`;
+  const TC = (inner, o = {}) => `<w:tc><w:tcPr>${o.w ? `<w:tcW w:w="${o.w}" w:type="dxa"/>` : ''}${o.span ? `<w:gridSpan w:val="${o.span}"/>` : ''}${o.lb ? `<w:tcBorders><w:left w:val="single" w:sz="36" w:space="0" w:color="${o.lb}"/></w:tcBorders>` : ''}${o.fill ? `<w:shd w:val="clear" w:color="auto" w:fill="${o.fill}"/>` : ''}${o.mar ? `<w:tcMar><w:top w:w="${o.mar}" w:type="dxa"/><w:left w:w="${o.mar}" w:type="dxa"/><w:bottom w:w="${o.mar}" w:type="dxa"/><w:right w:w="${o.mar}" w:type="dxa"/></w:tcMar>` : ''}<w:vAlign w:val="${o.va || 'top'}"/></w:tcPr>${inner}</w:tc>`;
+  const CP = (runs, o = {}) => `<w:p><w:pPr><w:spacing w:before="${o.before ?? 50}" w:after="${o.after ?? 50}" w:line="252" w:lineRule="auto"/>${o.r ? '<w:jc w:val="right"/>' : ''}${o.tabs ? `<w:tabs><w:tab w:val="right" w:pos="${o.tabs}"/></w:tabs>` : ''}</w:pPr>${Array.isArray(runs) ? runs.join('') : String(runs).startsWith('<w:r>') ? runs : R(runs, {sz: o.sz || 17, b: o.b, c: o.c})}</w:p>`;
+  const TBL = (widths, rows, style = 'Lignes') => `<w:tbl><w:tblPr><w:tblStyle w:val="${style}"/><w:tblW w:w="${widths.reduce((a, b) => a + b, 0)}" w:type="dxa"/><w:tblLayout w:type="fixed"/></w:tblPr><w:tblGrid>${widths.map(w => `<w:gridCol w:w="${w}"/>`).join('')}</w:tblGrid>${rows}</w:tbl>`;
+  const TW = 9500, ws = (w, n) => { const r = w || Array(n).fill(1), t = r.reduce((a, b) => a + b, 0); return r.map(x => Math.round(x / t * TW)); };
+  const gap = '<w:p><w:pPr><w:spacing w:before="0" w:after="60"/></w:pPr></w:p>';
   let body = '';
-  if (M.cabinet) body += par(M.cabinet, null, {c: '666666'});
-  body += par(M.title, 'Title') + par(M.sub, 'Subtitle') + par(M.visa || 'PROJET · DOCUMENT DE TRAVAIL', null, {b: true, c: M.visa ? '0D6656' : 'C2362B'});
+  // Page de garde
+  body += TBL([TW + 1300], `<w:tr><w:trPr><w:trHeight w:val="4300" w:hRule="atLeast"/></w:trPr>${TC(
+    (M.brand ? CP(R(M.brand, {c: 'FFFFFF', sz: 18}), {before: 500, after: 260}) : CP('', {before: 500})) + CP(R(M.title, {c: 'FFFFFF', sz: 48, b: 1}), {after: 120}) + CP(R(M.sub, {c: 'DCE6F0', sz: 23}), {after: 340}) +
+    CP(R('  ' + (M.visa || M.stamp) + '  ', {c: 'FFFFFF', sz: 18, b: 1, shd: M.visa ? '2E7D4F' : 'C0392B'}), {after: 300}), {fill: NAVY, mar: 640, va: 'center'})}</w:tr>`, 'Aucune');
+  body += P('', {after: 360});
+  body += TBL(ws([1.3, 5]), M.info.map(r => `<w:tr>${TC(CP(r[0], {c: '555555'}))}${TC(CP(r[1]))}</w:tr>`).join(''));
+  body += P(R('Sommaire', {b: 1, sz: 21}), {before: 360, after: 80});
+  body += M.toc.map(x => P([R(x, {sz: 19})], {num: 1})).join('');
+  body += P(R(M.conf, {sz: 15, c: '777777'}), {before: 600});
+  let first = true;
   for (const b of M) {
-    if (b.t === 'h2') body += par(b.x, 'Heading1');
-    else if (b.t === 'h3') body += par(b.x, 'Heading2');
-    else if (b.t === 'p') body += par(b.x);
-    else if (b.t === 'note') body += par(b.x, null, {sz: 16, c: '666666'});
-    else if (b.t === 'li') body += par(b.x, null, {num: 1});
-    else if (b.t === 'ul') body += b.items.map(x => par(x, null, {num: 1})).join('');
-    else if (b.t === 'kv') body += tbl(b.rows.map(r => `<w:tr>${cell(r[0], {b: 1, fill: 'F2F5F4', w: 2300})}${cell(r[1], {w: 6700})}</w:tr>`).join(''));
-    else if (b.t === 'table') body += tbl(`<w:tr><w:trPr><w:tblHeader/></w:trPr>${b.head.map((x, i) => cell(x, {b: 1, fill: 'E1EFEB', r: (b.num || []).includes(i)})).join('')}</w:tr>` + b.rows.map(r => `<w:tr>${r.map((x, i) => cell(x || '', {r: (b.num || []).includes(i)})).join('')}</w:tr>`).join(''));
+    if (b.t === 'h2') { body += P(b.x, {style: 'Heading1', brk: b.brk || first}); first = false; }
+    else if (b.t === 'h3') body += P(b.x, {style: 'Heading2'});
+    else if (b.t === 'p') body += P(b.x);
+    else if (b.t === 'small') body += P(R(b.x, {sz: 15, c: '777777'}));
+    else if (b.t === 'li') body += P([b.b ? R(b.b + ' ', {b: 1}) : '', R(b.x)], {num: 1});
+    else if (b.t === 'ul') body += b.items.map(x => P([R(x)], {num: 1})).join('');
+    else if (b.t === 'kpi') body += TBL(ws(null, b.items.length), `<w:tr>${b.items.map(k => TC(CP(R(k[0], {sz: 15, b: 1, c: '5A6B7B'}), {before: 90, after: 40}) + CP(R(k[1], {sz: 30, b: 1, c: '1A1A1A'}), {after: 90}), {fill: 'EEF2F6'})).join('')}</w:tr>`, 'Kpi') + gap;
+    else if (b.t === 'table') {
+      const W = ws(b.w, b.head.length), nm = i => (b.num || []).includes(i);
+      body += TBL(W, `<w:tr><w:trPr><w:tblHeader/></w:trPr>${b.head.map((x, i) => TC(CP(x, {b: 1, sz: 15, r: nm(i)}), {fill: 'EEF2F6', w: W[i]})).join('')}</w:tr>` +
+        b.rows.map((r, ri) => { const tot = b.total && ri === b.rows.length - 1; return `<w:tr><w:trPr><w:cantSplit/></w:trPr>${r.map((x, i) => {
+          x = x || ''; const isC = b.crit === i && RC[x];
+          return TC(CP([R(x, {sz: 16, b: tot || isC, c: isC ? rc(x).c : null})], {r: nm(i)}), {w: W[i], fill: b.heat && i >= 1 && i <= 4 && x ? rc(CRIT[i - 1][0]).bg : null});
+        }).join('')}</w:tr>`; }).join('')) + gap;
+    }
+    else if (b.t === 'constat') {
+      const k = rc(b.crit), W = ws([1.25, 5]);
+      body += TBL(W, `<w:tr><w:trPr><w:cantSplit/></w:trPr>${TC(CP([R(b.n + '. ' + b.titre, {b: 1, sz: 18}), `<w:r><w:tab/></w:r>`, R(b.crit, {b: 1, sz: 16, c: k.c})], {before: 70, after: 70, tabs: TW - 150}), {span: 2, fill: k.bg, lb: k.bar})}</w:tr>` +
+        b.rows.map(r => `<w:tr><w:trPr><w:cantSplit/></w:trPr>${TC(CP(r[0], {b: 1, sz: 15, c: '5A6B7B'}), {w: W[0]})}${TC(CP(r[1], {sz: 16}), {w: W[1]})}</w:tr>`).join('')) + gap;
+    }
   }
   const W = 'xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"';
-  const footer = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:ftr ${W}><w:p><w:pPr><w:jc w:val="center"/></w:pPr>${run((M.code ? M.code + ' · ' : '') + (M.visa ? '' : 'Projet · '), {sz: 16, c: '888888'})}<w:r><w:rPr><w:sz w:val="16"/><w:color w:val="888888"/></w:rPr><w:t xml:space="preserve">page </w:t></w:r><w:r><w:rPr><w:sz w:val="16"/><w:color w:val="888888"/></w:rPr><w:fldChar w:fldCharType="begin"/></w:r><w:r><w:rPr><w:sz w:val="16"/></w:rPr><w:instrText xml:space="preserve"> PAGE </w:instrText></w:r><w:r><w:rPr><w:sz w:val="16"/></w:rPr><w:fldChar w:fldCharType="separate"/></w:r><w:r><w:rPr><w:sz w:val="16"/></w:rPr><w:t>1</w:t></w:r><w:r><w:rPr><w:sz w:val="16"/></w:rPr><w:fldChar w:fldCharType="end"/></w:r></w:p></w:ftr>`;
-  const doc = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:document ${W}><w:body>${body}<w:sectPr><w:footerReference w:type="default" r:id="rIdF"/><w:pgSz w:w="11906" w:h="16838"/><w:pgMar w:top="1300" w:right="1250" w:bottom="1300" w:left="1250" w:header="600" w:footer="600" w:gutter="0"/></w:sectPr></w:body></w:document>`;
-  const styles = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:styles ${W}><w:docDefaults><w:rPrDefault><w:rPr><w:rFonts w:ascii="Calibri" w:hAnsi="Calibri" w:cs="Calibri"/><w:sz w:val="21"/><w:lang w:val="fr-FR"/></w:rPr></w:rPrDefault><w:pPrDefault><w:pPr><w:spacing w:after="120" w:line="276" w:lineRule="auto"/></w:pPr></w:pPrDefault></w:docDefaults>
+  const fr = t => `<w:r><w:rPr><w:sz w:val="14"/><w:color w:val="888888"/></w:rPr>${t}</w:r>`;
+  const footer = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:ftr ${W}><w:p><w:pPr><w:pBdr><w:top w:val="single" w:sz="4" w:space="4" w:color="D0D5DA"/></w:pBdr><w:tabs><w:tab w:val="right" w:pos="${TW}"/></w:tabs></w:pPr>${fr(`<w:t xml:space="preserve">${xmlEsc(M.footer)}</w:t>`)}${fr('<w:tab/>')}${fr('<w:t xml:space="preserve">Page </w:t>')}${fr('<w:fldChar w:fldCharType="begin"/>')}${fr('<w:instrText xml:space="preserve"> PAGE </w:instrText>')}${fr('<w:fldChar w:fldCharType="separate"/>')}${fr('<w:t>2</w:t>')}${fr('<w:fldChar w:fldCharType="end"/>')}</w:p></w:ftr>`;
+  const footer0 = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:ftr ${W}><w:p/></w:ftr>`;
+  const hdr = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:hdr ${W}><w:p><w:pPr><w:jc w:val="right"/></w:pPr>${M.visa ? '' : `<w:r><w:rPr><w:b/><w:sz w:val="14"/><w:color w:val="C0392B"/></w:rPr><w:t>PROJET</w:t></w:r>`}</w:p></w:hdr>`;
+  const doc = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:document ${W}><w:body>${body}<w:sectPr><w:headerReference w:type="default" r:id="rIdH"/><w:footerReference w:type="default" r:id="rIdF"/><w:footerReference w:type="first" r:id="rIdF0"/><w:pgSz w:w="11906" w:h="16838"/><w:pgMar w:top="1100" w:right="1200" w:bottom="1200" w:left="1200" w:header="560" w:footer="560" w:gutter="0"/><w:titlePg/></w:sectPr></w:body></w:document>`;
+  const lines = c => `<w:tblBorders><w:top w:val="single" w:sz="4" w:color="${c}"/><w:bottom w:val="single" w:sz="4" w:color="${c}"/><w:insideH w:val="single" w:sz="4" w:color="${c}"/><w:left w:val="nil"/><w:right w:val="nil"/><w:insideV w:val="nil"/></w:tblBorders>`;
+  const styles = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:styles ${W}><w:docDefaults><w:rPrDefault><w:rPr><w:rFonts w:ascii="Arial" w:hAnsi="Arial" w:cs="Arial" w:eastAsia="Arial"/><w:sz w:val="19"/><w:szCs w:val="19"/><w:color w:val="1A1A1A"/><w:lang w:val="fr-FR"/></w:rPr></w:rPrDefault><w:pPrDefault><w:pPr><w:spacing w:after="110" w:line="264" w:lineRule="auto"/></w:pPr></w:pPrDefault></w:docDefaults>
 <w:style w:type="paragraph" w:default="1" w:styleId="Normal"><w:name w:val="Normal"/></w:style>
-<w:style w:type="paragraph" w:styleId="Title"><w:name w:val="Title"/><w:basedOn w:val="Normal"/><w:pPr><w:spacing w:after="60"/></w:pPr><w:rPr><w:b/><w:color w:val="0D6656"/><w:sz w:val="44"/></w:rPr></w:style>
-<w:style w:type="paragraph" w:styleId="Subtitle"><w:name w:val="Subtitle"/><w:basedOn w:val="Normal"/><w:rPr><w:color w:val="555555"/><w:sz w:val="24"/></w:rPr></w:style>
-<w:style w:type="paragraph" w:styleId="Heading1"><w:name w:val="heading 1"/><w:basedOn w:val="Normal"/><w:next w:val="Normal"/><w:pPr><w:keepNext/><w:spacing w:before="360" w:after="120"/><w:pBdr><w:bottom w:val="single" w:sz="8" w:space="2" w:color="0D6656"/></w:pBdr><w:outlineLvl w:val="0"/></w:pPr><w:rPr><w:b/><w:color w:val="0D6656"/><w:sz w:val="30"/></w:rPr></w:style>
-<w:style w:type="paragraph" w:styleId="Heading2"><w:name w:val="heading 2"/><w:basedOn w:val="Normal"/><w:next w:val="Normal"/><w:pPr><w:keepNext/><w:spacing w:before="220" w:after="80"/><w:outlineLvl w:val="1"/></w:pPr><w:rPr><w:b/><w:sz w:val="24"/></w:rPr></w:style>
-<w:style w:type="table" w:styleId="Grille"><w:name w:val="Grille"/><w:tblPr><w:tblBorders><w:top w:val="single" w:sz="4" w:color="CFD8D5"/><w:left w:val="single" w:sz="4" w:color="CFD8D5"/><w:bottom w:val="single" w:sz="4" w:color="CFD8D5"/><w:right w:val="single" w:sz="4" w:color="CFD8D5"/><w:insideH w:val="single" w:sz="4" w:color="CFD8D5"/><w:insideV w:val="single" w:sz="4" w:color="CFD8D5"/></w:tblBorders><w:tblCellMar><w:left w:w="80" w:type="dxa"/><w:right w:w="80" w:type="dxa"/></w:tblCellMar></w:tblPr></w:style></w:styles>`;
-  const numbering = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:numbering ${W}><w:abstractNum w:abstractNumId="0"><w:lvl w:ilvl="0"><w:start w:val="1"/><w:numFmt w:val="bullet"/><w:lvlText w:val="•"/><w:lvlJc w:val="left"/><w:pPr><w:ind w:left="500" w:hanging="260"/></w:pPr></w:lvl></w:abstractNum><w:num w:numId="1"><w:abstractNumId w:val="0"/></w:num></w:numbering>`;
-  const z = new JSZip();
-  z.file('[Content_Types].xml', '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/><Override PartName="/word/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml"/><Override PartName="/word/numbering.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.numbering+xml"/><Override PartName="/word/footer1.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.footer+xml"/></Types>');
+<w:style w:type="paragraph" w:styleId="Heading1"><w:name w:val="heading 1"/><w:basedOn w:val="Normal"/><w:next w:val="Normal"/><w:pPr><w:keepNext/><w:spacing w:before="200" w:after="140"/><w:outlineLvl w:val="0"/></w:pPr><w:rPr><w:b/><w:color w:val="${NAVY}"/><w:sz w:val="31"/></w:rPr></w:style>
+<w:style w:type="paragraph" w:styleId="Heading2"><w:name w:val="heading 2"/><w:basedOn w:val="Normal"/><w:next w:val="Normal"/><w:pPr><w:keepNext/><w:spacing w:before="220" w:after="90"/><w:outlineLvl w:val="1"/></w:pPr><w:rPr><w:b/><w:sz w:val="22"/></w:rPr></w:style>
+<w:style w:type="table" w:styleId="Lignes"><w:name w:val="Lignes"/><w:tblPr>${lines('D5DBE1')}<w:tblCellMar><w:left w:w="90" w:type="dxa"/><w:right w:w="90" w:type="dxa"/></w:tblCellMar></w:tblPr></w:style>
+<w:style w:type="table" w:styleId="Kpi"><w:name w:val="Kpi"/><w:tblPr><w:tblBorders><w:top w:val="single" w:sz="12" w:color="${NAVY}"/><w:left w:val="nil"/><w:bottom w:val="nil"/><w:right w:val="nil"/><w:insideH w:val="nil"/><w:insideV w:val="nil"/></w:tblBorders><w:tblCellMar><w:left w:w="120" w:type="dxa"/><w:right w:w="120" w:type="dxa"/></w:tblCellMar></w:tblPr></w:style>
+<w:style w:type="table" w:styleId="Aucune"><w:name w:val="Aucune"/><w:tblPr><w:tblInd w:w="-1200" w:type="dxa"/><w:tblBorders><w:top w:val="nil"/><w:left w:val="nil"/><w:bottom w:val="nil"/><w:right w:val="nil"/><w:insideH w:val="nil"/><w:insideV w:val="nil"/></w:tblBorders></w:tblPr></w:style></w:styles>`;
+  const numbering = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:numbering ${W}><w:abstractNum w:abstractNumId="0"><w:lvl w:ilvl="0"><w:start w:val="1"/><w:numFmt w:val="bullet"/><w:lvlText w:val="•"/><w:lvlJc w:val="left"/><w:pPr><w:ind w:left="360" w:hanging="220"/></w:pPr></w:lvl></w:abstractNum><w:num w:numId="1"><w:abstractNumId w:val="0"/></w:num></w:numbering>`;
+  const z = new JSZip(), CT = 'application/vnd.openxmlformats-officedocument.wordprocessingml.';
+  z.file('[Content_Types].xml', `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/document.xml" ContentType="${CT}document.main+xml"/><Override PartName="/word/styles.xml" ContentType="${CT}styles+xml"/><Override PartName="/word/numbering.xml" ContentType="${CT}numbering+xml"/><Override PartName="/word/footer1.xml" ContentType="${CT}footer+xml"/><Override PartName="/word/footer0.xml" ContentType="${CT}footer+xml"/><Override PartName="/word/header1.xml" ContentType="${CT}header+xml"/></Types>`);
   z.file('_rels/.rels', '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>');
-  z.file('word/_rels/document.xml.rels', '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rIdS" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/><Relationship Id="rIdN" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/numbering" Target="numbering.xml"/><Relationship Id="rIdF" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/footer" Target="footer1.xml"/></Relationships>');
-  z.file('word/document.xml', doc); z.file('word/styles.xml', styles); z.file('word/numbering.xml', numbering); z.file('word/footer1.xml', footer);
-  return z.generateAsync({type: 'blob', mimeType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'});
+  const RT = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships/';
+  z.file('word/_rels/document.xml.rels', `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rIdS" Type="${RT}styles" Target="styles.xml"/><Relationship Id="rIdN" Type="${RT}numbering" Target="numbering.xml"/><Relationship Id="rIdF" Type="${RT}footer" Target="footer1.xml"/><Relationship Id="rIdF0" Type="${RT}footer" Target="footer0.xml"/><Relationship Id="rIdH" Type="${RT}header" Target="header1.xml"/></Relationships>`);
+  z.file('word/document.xml', doc); z.file('word/styles.xml', styles); z.file('word/numbering.xml', numbering); z.file('word/footer1.xml', footer); z.file('word/footer0.xml', footer0); z.file('word/header1.xml', hdr);
+  return z.generateAsync({type: 'blob', mimeType: CT + 'document'});
 }
 function toPDF(M) {
   const {jsPDF} = window.jspdf; const doc = new jsPDF({unit: 'mm', format: 'a4'});
-  const cl = s => String(s ?? '').replace(/[  ]/g, ' ').replace(/≤/g, '<=').replace(/≥/g, '>=').replace(/→/g, '->').replace(/[‘’]/g, "'").replace(/[“”]/g, '"').replace(/œ/g, 'oe').replace(/Œ/g, 'OE').replace(/…/g, '...');
-  const ML = 20, TW = 170, BOT = 280; let y = 22;
-  const need = h => { if (y + h > BOT) { doc.addPage(); y = 20; } };
-  const color = hex => doc.setTextColor(parseInt(hex.slice(0, 2), 16), parseInt(hex.slice(2, 4), 16), parseInt(hex.slice(4, 6), 16));
-  const text = (t, size, style = 'normal', col = '1A1A1A', x = ML, w = TW, lh = 1.42) => {
-    doc.setFont('helvetica', style); doc.setFontSize(size); color(col);
-    const lines = doc.splitTextToSize(cl(t), w), h = size * 0.3528 * lh;
-    lines.forEach(l => { need(h); doc.text(l, x, y + h * 0.75); y += h; });
+  const cl = s => String(s ?? '').replace(/[  ]/g, ' ').replace(/≤/g, '<=').replace(/≥/g, '>=').replace(/→/g, '->').replace(/[‘’]/g, "'").replace(/[“”]/g, '"').replace(/œ/g, 'oe').replace(/Œ/g, 'OE').replace(/…/g, '...').replace(/[–—]/g, '-');
+  const hex = h => [parseInt(h.slice(0, 2), 16), parseInt(h.slice(2, 4), 16), parseInt(h.slice(4, 6), 16)];
+  const tc = h => doc.setTextColor(...hex(h)), fc = h => doc.setFillColor(...hex(h)), dc = h => doc.setDrawColor(...hex(h));
+  const ML = 18, TW = 174, TOP = 20, BOT = 276; let y = TOP;
+  const newPage = () => { doc.addPage(); y = TOP; };
+  const need = h => { if (y + h > BOT) { newPage(); return true; } return false; };
+  const font = (sz, st = 'normal', col = '1A1A1A') => { doc.setFont('helvetica', st); doc.setFontSize(sz); tc(col); };
+  // texte enrichi : segments [{t, b, c}] ; renvoie la hauteur
+  const rich = (segs, x, w, sz, lh = 1.45, dry = false) => {
+    const words = []; segs.forEach(sg => cl(sg.t).split(/(\s+)/).forEach(t => { if (t) words.push({t, b: sg.b, c: sg.c || '1A1A1A'}); }));
+    const lines = [[]]; let cw = 0;
+    words.forEach(wd => {
+      doc.setFont('helvetica', wd.b ? 'bold' : 'normal'); doc.setFontSize(sz);
+      const ww = doc.getTextWidth(wd.t);
+      if (/^\s+$/.test(wd.t)) { if (lines[lines.length - 1].length) { lines[lines.length - 1].push({...wd, w: ww}); cw += ww; } return; }
+      if (cw + ww > w && lines[lines.length - 1].length) { const L = lines[lines.length - 1]; while (L.length && /^\s+$/.test(L[L.length - 1].t)) L.pop(); lines.push([]); cw = 0; }
+      lines[lines.length - 1].push({...wd, w: ww}); cw += ww;
+    });
+    const h = sz * 0.3528 * lh;
+    if (dry) return lines.length * h;
+    lines.forEach(L => { need(h); let cx = x; L.forEach(wd => { font(sz, wd.b ? 'bold' : 'normal', wd.c); doc.text(wd.t, cx, y + h * 0.74); cx += wd.w; }); y += h; });
+    return lines.length * h;
   };
-  if (M.cabinet) text(M.cabinet, 9, 'normal', '666666');
-  text(M.title, 20, 'bold', '0D6656'); y += 1; text(M.sub, 11, 'normal', '555555'); y += 2;
-  text(M.visa ? M.visa.toUpperCase() : 'PROJET · DOCUMENT DE TRAVAIL', 9, 'bold', M.visa ? '0D6656' : 'C2362B'); y += 4;
-  const table = (head, rows, numCols = [], widths) => {
-    const n = (head || rows[0] || []).length; const W = widths || (n === 2 ? [42, TW - 42] : Array.from({length: n}, (_, i) => i === 1 ? TW * 0.42 : (TW * 0.58) / (n - 1)));
-    const drawRow = (r, hd) => {
-      doc.setFontSize(8.5); doc.setFont('helvetica', hd ? 'bold' : 'normal');
-      const cells = r.map((c, i) => doc.splitTextToSize(cl(c), W[i] - 3));
-      const h = Math.max(...cells.map(c => c.length)) * 3.7 + 2.4;
-      if (y + h > BOT) { doc.addPage(); y = 20; }
-      let x = ML;
-      cells.forEach((c, i) => {
-        if (hd) { doc.setFillColor(225, 239, 235); doc.rect(x, y, W[i], h, 'F'); } else if (n === 2 && i === 0) { doc.setFillColor(246, 248, 247); doc.rect(x, y, W[i], h, 'F'); doc.setFont('helvetica', 'bold'); } else doc.setFont('helvetica', hd ? 'bold' : 'normal');
-        doc.setDrawColor(207, 216, 213); doc.rect(x, y, W[i], h);
-        color('1A1A1A');
-        c.forEach((l, j) => numCols.includes(i) ? doc.text(l, x + W[i] - 1.5, y + 4 + j * 3.7, {align: 'right'}) : doc.text(l, x + 1.5, y + 4 + j * 3.7));
-        x += W[i];
-      });
-      y += h;
+  const wrap = (t, w, sz, st = 'normal') => { doc.setFont('helvetica', st); doc.setFontSize(sz); return doc.splitTextToSize(cl(t), w); };
+  /* ----- page de garde ----- */
+  fc(NAVY); doc.rect(0, 0, 210, 96, 'F');
+  if (M.brand) { font(9.5, 'normal', 'FFFFFF'); doc.text(cl(M.brand), ML + 2, 27); }
+  let ty = 44; wrap(M.title, TW - 6, 23, 'bold').forEach(l => { font(23, 'bold', 'FFFFFF'); doc.text(l, ML + 2, ty); ty += 9.5; });
+  ty += 0.5; wrap(M.sub, TW - 6, 11.5).forEach(l => { font(11.5, 'normal', 'DCE6F0'); doc.text(l, ML + 2, ty); ty += 5.5; });
+  const st = cl(M.visa || M.stamp); font(9.5, 'bold'); const sw = doc.getTextWidth(st) + 12;
+  fc(M.visa ? '2E7D4F' : 'C0392B'); doc.roundedRect(ML + 2, ty + 3, sw, 9, 1.5, 1.5, 'F'); font(9.5, 'bold', 'FFFFFF'); doc.text(st, ML + 8, ty + 9);
+  y = 112;
+  M.info.forEach(r => { const L = wrap(r[1], TW - 42, 8.5), h = L.length * 4.1 + 3; font(8.5, 'normal', '555555'); doc.text(cl(r[0]), ML + 2, y + 4.6); font(8.5); L.forEach((l, i) => doc.text(l, ML + 40, y + 4.6 + i * 4.1)); dc('D5DBE1'); doc.setLineWidth(0.2); doc.line(ML, y + h, ML + TW, y + h); y += h; });
+  y += 9; font(10.5, 'bold'); doc.text('Sommaire', ML + 2, y); y += 3;
+  M.toc.forEach(x => { y += 5.4; font(9, 'normal', '333333'); doc.text('•', ML + 3, y); doc.text(cl(x), ML + 7.5, y); });
+  font(7.5, 'normal', '777777'); doc.text(cl(M.conf), ML, 286);
+  /* ----- blocs ----- */
+  const table = b => {
+    const n = b.head.length, r0 = b.w || Array(n).fill(1), tot = r0.reduce((a, c) => a + c, 0), W = r0.map(x => x / tot * TW), nm = i => (b.num || []).includes(i);
+    const row = (r, hd, isTot) => {
+      const sz = hd ? 7.6 : 8.2, cells = r.map((c, i) => wrap(c || '', W[i] - 3, sz, hd || isTot || (b.crit === i && RC[c]) ? 'bold' : 'normal'));
+      const lh = sz * 0.3528 * 1.35, h = Math.max(1, ...cells.map(c => c.length)) * lh + 3.4;
+      return {cells, h, lh, sz, draw() {
+        let x = ML;
+        cells.forEach((c, i) => {
+          const v = r[i] || '';
+          if (hd) { fc('EEF2F6'); doc.rect(x, y, W[i], h, 'F'); }
+          else if (b.heat && i >= 1 && i <= 4 && v) { fc(rc(CRIT[i - 1][0]).bg); doc.rect(x, y, W[i], h, 'F'); }
+          const col = !hd && b.crit === i && RC[v] ? rc(v).c : hd ? '33475B' : '1A1A1A';
+          font(sz, hd || isTot || (b.crit === i && RC[v]) ? 'bold' : 'normal', col);
+          c.forEach((l, j) => nm(i) ? doc.text(l, x + W[i] - 1.6, y + 1.7 + lh * (j + 0.78), {align: 'right'}) : doc.text(l, x + 1.6, y + 1.7 + lh * (j + 0.78)));
+          x += W[i];
+        });
+        doc.setLineWidth(hd ? 0.45 : 0.15); dc(hd ? NAVY : 'D5DBE1'); doc.line(ML, y + h, ML + TW, y + h); doc.setLineWidth(0.2);
+        y += h;
+      }};
     };
-    if (head) drawRow(head, true);
-    rows.forEach(r => drawRow(r.map(x => x ?? ''), false));
-    y += 3;
+    const H = row(b.head, true);
+    if (need(H.h + 8)) {} H.draw();
+    b.rows.forEach((r, ri) => { const R = row(r, false, b.total && ri === b.rows.length - 1); if (y + R.h > BOT) { newPage(); row(b.head, true).draw(); } R.draw(); });
+    y += 4;
   };
+  const kpi = b => {
+    need(24); const n = b.items.length, w = TW / n;
+    fc('EEF2F6'); doc.rect(ML, y, TW, 19, 'F'); dc(NAVY); doc.setLineWidth(0.7); doc.line(ML, y, ML + TW, y); doc.setLineWidth(0.2);
+    b.items.forEach((k, i) => { font(7.3, 'bold', '5A6B7B'); doc.text(wrap(k[0], w - 6, 7.3, 'bold')[0], ML + i * w + 3, y + 6); font(15, 'bold', '1A1A1A'); doc.text(cl(k[1]), ML + i * w + 3, y + 15); });
+    y += 25;
+  };
+  const constat = b => {
+    const k = rc(b.crit), LW = 30, VW = TW - LW - 4;
+    const tl = wrap(b.n + '. ' + b.titre, TW - 42, 9.3, 'bold'), th = tl.length * 4.3 + 3.6;
+    const first = b.rows[0] ? wrap(b.rows[0][1], VW, 8.1).length * 3.95 + 3 : 0;
+    const all = th + b.rows.reduce((s, r) => s + wrap(r[1], VW, 8.1).length * 3.95 + 3, 0) + 2;
+    if (all <= BOT - TOP && y + all > BOT) newPage(); else need(th + first + 6); y += 1.5;
+    fc(k.bg); doc.rect(ML, y, TW, th, 'F'); fc(k.bar); doc.rect(ML, y, 1.3, th, 'F');
+    font(9.3, 'bold', '1A1A1A'); tl.forEach((l, i) => doc.text(l, ML + 4, y + 4.6 + i * 4.3));
+    font(8, 'bold', k.c); doc.text(cl(b.crit), ML + TW - 3, y + 4.6, {align: 'right'});
+    y += th;
+    b.rows.forEach(r => {
+      const L = wrap(r[1], VW, 8.1), h = L.length * 3.95 + 3;
+      if (y + h > BOT) newPage();
+      font(7.6, 'bold', '5A6B7B'); doc.text(cl(r[0]), ML + 2.5, y + 4.4);
+      font(8.1); L.forEach((l, i) => doc.text(l, ML + LW + 2, y + 4.4 + i * 3.95));
+      dc('D5DBE1'); doc.setLineWidth(0.15); doc.line(ML, y + h, ML + TW, y + h); doc.setLineWidth(0.2);
+      y += h;
+    });
+    y += 5;
+  };
+  newPage();
+  let firstH = true;
   for (const b of M) {
-    if (b.t === 'h2') { need(26); y += 4; text(b.x, 13, 'bold', '0D6656'); doc.setDrawColor(13, 102, 86); doc.setLineWidth(0.5); doc.line(ML, y + 0.5, ML + TW, y + 0.5); doc.setLineWidth(0.2); y += 3; }
-    else if (b.t === 'h3') { need(18); y += 2; text(b.x, 10.5, 'bold'); y += 0.5; }
-    else if (b.t === 'p') { text(b.x, 10); y += 1.5; }
-    else if (b.t === 'note') { y += 4; text(b.x, 8, 'normal', '666666'); }
-    else if (b.t === 'li' || b.t === 'ul') { (b.items || [b.x]).forEach(x => { need(6); const top = y; doc.setFont('helvetica', 'normal'); doc.setFontSize(10); color('1A1A1A'); doc.text('•', ML + 1, top + 3.76); text(x, 10, 'normal', '1A1A1A', ML + 5, TW - 5); }); y += 1.5; }
-    else if (b.t === 'kv') table(null, b.rows);
-    else if (b.t === 'table') table(b.head, b.rows, b.num || []);
+    if (b.t === 'h2') { if (b.brk && !firstH && y > TOP + 5) newPage(); firstH = false; need(28); y += y > TOP + 2 ? 5 : 1; rich([{t: b.x, b: 1, c: NAVY}], ML, TW, 15, 1.25); y += 3; }
+    else if (b.t === 'h3') { need(20); y += 3; rich([{t: b.x, b: 1}], ML, TW, 10.5, 1.3); y += 1.5; }
+    else if (b.t === 'p') { rich([{t: b.x}], ML, TW, 9); y += 2.2; }
+    else if (b.t === 'small') { y -= 2.5; rich([{t: b.x, c: '777777'}], ML, TW, 7.5); y += 3; }
+    else if (b.t === 'li' || b.t === 'ul') {
+      (b.items ? b.items.map(x => ({x})) : [b]).forEach(it => { need(5); font(9, 'normal', '333333'); doc.text('•', ML + 1.5, y + 3.5); rich(it.b ? [{t: it.b + ' ', b: 1}, {t: it.x}] : [{t: it.x}], ML + 6, TW - 6, 9); y += 1.1; });
+      y += 1.5;
+    }
+    else if (b.t === 'kpi') kpi(b);
+    else if (b.t === 'table') table(b);
+    else if (b.t === 'constat') constat(b);
   }
   const np = doc.getNumberOfPages();
-  for (let i = 1; i <= np; i++) { doc.setPage(i); doc.setFont('helvetica', 'normal'); doc.setFontSize(8); color('888888'); doc.text(cl((M.code ? M.code + ' · ' : '') + (M.visa ? '' : 'Projet · ') + 'page ' + i + ' / ' + np), 105, 290, {align: 'center'}); }
+  for (let i = 2; i <= np; i++) {
+    doc.setPage(i);
+    if (!M.visa) { doc.saveGraphicsState(); doc.setGState(new doc.GState({opacity: 0.07})); font(92, 'bold', 'C0392B'); doc.text('PROJET', 105, 175, {align: 'center', angle: 35}); doc.restoreGraphicsState(); }
+    dc('D5DBE1'); doc.setLineWidth(0.2); doc.line(ML, 284, ML + TW, 284);
+    font(7, 'normal', '888888'); doc.text(cl(M.footer), ML, 288); doc.text('Page ' + i, ML + TW, 288, {align: 'right'});
+  }
+  doc.setProperties({title: cl((M.code ? M.code + ' · ' : '') + M.title), author: cl(M.cabinet || '')});
   return doc.output('blob');
+}
+async function toPPTX(M) {
+  const p = new PptxGenJS(); p.layout = 'LAYOUT_WIDE'; p.title = M.title; if (M.cabinet) p.company = M.cabinet;
+  const F = 'Arial', X = 0.55, SW = 13.333, CW = SW - 2 * X;
+  p.defineSlideMaster({title: 'BODY', background: {color: 'FFFFFF'}, margin: [0.4, 0.55, 0.5, 0.55], objects: [
+    {line: {x: X, y: 7.0, w: CW, h: 0, line: {color: 'D5DBE1', width: 0.75}}},
+    {text: {text: M.footer, options: {x: X, y: 7.03, w: 10, h: 0.3, fontFace: F, fontSize: 9, color: '888888', margin: 0}}}].concat(M.visa ? [] : [
+    {rect: {x: SW - X - 1.0, y: 0.32, w: 1.0, h: 0.3, fill: {color: 'C0392B'}, rectRadius: 0.04}},
+    {text: {text: 'PROJET', options: {x: SW - X - 1.0, y: 0.32, w: 1.0, h: 0.3, fontFace: F, fontSize: 9, bold: true, color: 'FFFFFF', align: 'center', valign: 'middle', margin: 0}}}]),
+    slideNumber: {x: SW - X - 0.8, y: 7.03, w: 0.8, h: 0.3, fontFace: F, fontSize: 9, color: '888888', align: 'right'}});
+  const slide = t => { const s = p.addSlide({masterName: 'BODY'}); if (t) s.addText(t, {x: X, y: 0.35, w: CW - 1.3, h: 0.6, fontFace: F, fontSize: 24, bold: true, color: NAVY, margin: 0}); return s; };
+  const sec = name => M.findIndex(b => b.t === 'h2' && b.x.replace(/^\d+\.\s*/, '') === name);
+  const blocks = name => { const i = sec(name); if (i < 0) return null; const out = []; for (let j = i + 1; j < M.length && M[j].t !== 'h2'; j++) out.push(M[j]); return out; };
+  const paraOf = (bl, max = 900) => { const t = (bl || []).filter(b => b.t === 'p').map(b => b.x).join('\n\n'); return t.length > max ? t.slice(0, max).replace(/\s+\S*$/, '') + '…' : t; };
+  const hdr = h => h.map(x => ({text: x, options: {bold: true, color: '33475B', fill: {color: 'EEF2F6'}, fontSize: 11}}));
+  const tbl = (b, opt) => {
+    const rows = [hdr(b.head)].concat(b.rows.map((r, ri) => r.map((x, i) => { x = x || ''; const o = {fontSize: 11, color: '1A1A1A', align: (b.num || []).includes(i) ? 'right' : 'left'};
+      if (b.crit === i && RC[x]) Object.assign(o, {bold: true, color: rc(x).c});
+      if (b.heat && i >= 1 && i <= 4 && x) o.fill = {color: rc(CRIT[i - 1][0]).bg};
+      if (b.total && ri === b.rows.length - 1) o.bold = true; return {text: x, options: o}; })));
+    const tot = (b.w || b.head.map(() => 1)).reduce((a, c) => a + c, 0), w = opt.w || CW;
+    return [rows, Object.assign({x: X, y: 1.25, w, colW: (b.w || b.head.map(() => 1)).map(c => c / tot * w), fontFace: F, border: {type: 'solid', pt: 0.5, color: 'D5DBE1'}, margin: 0.06, valign: 'middle', autoPage: true, autoPageRepeatHeader: true, autoPageHeaderRows: 1, autoPageSlideStartY: 1.25, newSlideStartY: 1.25}, opt)];
+  };
+  /* Couverture */
+  const c = p.addSlide(); c.background = {color: NAVY};
+  if (M.brand) c.addText(M.brand, {x: 0.9, y: 1.3, w: 11.5, h: 0.4, fontFace: F, fontSize: 14, color: 'DCE6F0', margin: 0});
+  c.addText(M.title, {x: 0.9, y: 2.1, w: 11.5, h: 1.5, fontFace: F, fontSize: 40, bold: true, color: 'FFFFFF', margin: 0, valign: 'top'});
+  c.addText(M.sub, {x: 0.9, y: 3.7, w: 11.5, h: 0.5, fontFace: F, fontSize: 18, color: 'DCE6F0', margin: 0});
+  c.addText(M.visa || M.stamp, {x: 0.9, y: 4.6, w: 4.2, h: 0.5, fontFace: F, fontSize: 13, bold: true, color: 'FFFFFF', fill: {color: M.visa ? '2E7D4F' : 'C0392B'}, align: 'center', valign: 'middle', rectRadius: 0.05, shape: p.ShapeType.roundRect});
+  c.addText(M.conf, {x: 0.9, y: 6.7, w: 11.5, h: 0.35, fontFace: F, fontSize: 10, color: 'B8C7D6', margin: 0});
+  /* Synthèse */
+  const syn = blocks('Synthèse');
+  if (syn) {
+    const s = slide('Synthèse'), k = syn.find(b => b.t === 'kpi');
+    if (k) { const w = (CW - 0.3 * (k.items.length - 1)) / k.items.length; k.items.forEach((it, i) => { const x = X + i * (w + 0.3);
+      s.addShape(p.ShapeType.rect, {x, y: 1.2, w, h: 1.15, fill: {color: 'EEF2F6'}, line: {color: 'EEF2F6'}}); s.addShape(p.ShapeType.line, {x, y: 1.2, w, h: 0, line: {color: NAVY, width: 2}});
+      s.addText(it[0], {x: x + 0.15, y: 1.28, w: w - 0.3, h: 0.35, fontFace: F, fontSize: 11, bold: true, color: '5A6B7B', margin: 0});
+      s.addText(it[1], {x: x + 0.15, y: 1.65, w: w - 0.3, h: 0.6, fontFace: F, fontSize: 26, bold: true, color: '1A1A1A', margin: 0}); }); }
+    const lis = syn.filter(b => b.t === 'li'), txt = paraOf(syn, 700);
+    const lw = txt && lis.length ? 7.6 : CW;
+    if (lis.length) { s.addText('Les priorités', {x: X, y: 2.65, w: lw, h: 0.4, fontFace: F, fontSize: 15, bold: true, color: '1A1A1A', margin: 0});
+      s.addText(lis.flatMap(l => [{text: l.b + ' ', options: {bold: true, bullet: {indent: 15}, breakLine: false}}, {text: l.x.length > 230 ? l.x.slice(0, 230).replace(/\s+\S*$/, '') + '…' : l.x, options: {breakLine: true}}]), {x: X, y: 3.1, w: lw, h: 3.75, fontFace: F, fontSize: 13, color: '1A1A1A', valign: 'top', paraSpaceAfter: 8, margin: 0, fit: 'shrink'}); }
+    if (txt) { const x = lis.length ? X + lw + 0.4 : X, w = lis.length ? CW - lw - 0.4 : CW;
+      s.addText('Appréciation d\'ensemble', {x, y: 2.65, w, h: 0.4, fontFace: F, fontSize: 15, bold: true, color: '1A1A1A', margin: 0});
+      s.addText(txt, {x, y: 3.1, w, h: 3.75, fontFace: F, fontSize: 12, color: '333333', valign: 'top', margin: 0, paraSpaceAfter: 6, fit: 'shrink'}); }
+  }
+  /* Contexte et périmètre */
+  const ctx = blocks('Contexte et objectifs'), per = blocks('Périmètre, sources et méthode');
+  if (ctx || per) {
+    const s = slide('Contexte et périmètre'), ent = (per || []).find(b => b.t === 'table'), t = [paraOf(ctx, 500), paraOf((per || []).slice(0, (per || []).findIndex(b => b.t === 'table') + 1 || 2), 300)].filter(Boolean).join('\n\n');
+    s.addText(t || '', {x: X, y: 1.25, w: ent ? 5.2 : CW, h: 5.5, fontFace: F, fontSize: 13, color: '333333', valign: 'top', margin: 0, paraSpaceAfter: 6, fit: 'shrink'});
+    if (ent) { const b = Object.assign({}, ent, {head: ent.head.slice(0, 5), rows: ent.rows.map(r => r.slice(0, 5)), w: [1, 1.5, .8, .9, 1]}); const [r, o] = tbl(b, {x: X + 5.6, w: CW - 5.6}); s.addTable(r, o); }
+  }
+  /* Cartographie */
+  const car = blocks('Cartographie des risques');
+  if (car) {
+    const tbs = car.filter(b => b.t === 'table');
+    if (tbs.length >= 2) {
+      const s = slide('Cartographie des risques');
+      s.addText('Exposition par criticité', {x: X, y: 1.15, w: 5.6, h: 0.35, fontFace: F, fontSize: 13, bold: true, color: '1A1A1A', margin: 0});
+      let [r, o] = tbl(Object.assign({}, tbs[0], {head: tbs[0].head.slice(0, 3), rows: tbs[0].rows.map(x => x.slice(0, 3)), w: [1.4, .9, 1.4]}), {w: 5.6, y: 1.6, autoPage: false}); s.addTable(r, o);
+      s.addText('Constats par nature et criticité', {x: X + 6.1, y: 1.15, w: CW - 6.1, h: 0.35, fontFace: F, fontSize: 13, bold: true, color: '1A1A1A', margin: 0});
+      [r, o] = tbl(tbs[1], {x: X + 6.1, w: CW - 6.1, y: 1.6, autoPage: false}); o.rows = undefined; r.forEach(row => row.forEach(cl => cl.options.fontSize = 10)); s.addTable(r, o);
+    }
+    if (tbs[2]) { const s = slide('Liste des constats'); const [r, o] = tbl(tbs[2], {}); s.addTable(r, o); }
+  }
+  /* Un constat par diapositive */
+  M.filter(b => b.t === 'constat').forEach(b => {
+    const s = slide(null), k = rc(b.crit), get = l => (b.rows.find(r => r[0] === l) || [])[1] || '';
+    s.addShape(p.ShapeType.rect, {x: X, y: 0.35, w: 0.12, h: 0.95, fill: {color: k.bar}, line: {color: k.bar}});
+    s.addText('Constat ' + b.n + ' · ' + b.crit, {x: X + 0.3, y: 0.32, w: 8, h: 0.35, fontFace: F, fontSize: 12, bold: true, color: k.c, margin: 0});
+    s.addText(b.titre, {x: X + 0.3, y: 0.68, w: CW - 1.7, h: 0.65, fontFace: F, fontSize: 22, bold: true, color: NAVY, margin: 0, valign: 'top', fit: 'shrink'});
+    const L = [['Constat', get('Constat')], ['Fondement', get('Fondement')], ['Référence', get('Référence')]].filter(x => x[1]);
+    s.addText(L.flatMap(([h, t]) => [{text: h, options: {bold: true, color: '5A6B7B', fontSize: 11, breakLine: true}}, {text: t, options: {fontSize: 13, color: '1A1A1A', breakLine: true, paraSpaceAfter: 10}}]), {x: X, y: 1.6, w: 7.4, h: 5.2, fontFace: F, valign: 'top', margin: 0, fit: 'shrink'});
+    const rx = X + 7.8, rw = CW - 7.8;
+    s.addShape(p.ShapeType.rect, {x: rx, y: 1.6, w: rw, h: 1.25, fill: {color: k.bg}, line: {color: k.bg}});
+    s.addText('Exposition estimée', {x: rx + 0.2, y: 1.7, w: rw - 0.4, h: 0.3, fontFace: F, fontSize: 11, bold: true, color: '5A6B7B', margin: 0});
+    s.addText(b.total ? eur(b.total) : 'Non chiffré', {x: rx + 0.2, y: 2.05, w: rw - 0.4, h: 0.65, fontFace: F, fontSize: 28, bold: true, color: k.c, margin: 0});
+    const R = [['Recommandation', get('Recommandation')], ['À confirmer', get('À confirmer')], ['Plan d\'action', get('Plan d\'action')]].filter(x => x[1]);
+    s.addText(R.flatMap(([h, t]) => [{text: h, options: {bold: true, color: '5A6B7B', fontSize: 11, breakLine: true}}, {text: t, options: {fontSize: 12.5, color: '1A1A1A', breakLine: true, paraSpaceAfter: 10}}]), {x: rx, y: 3.1, w: rw, h: 3.7, fontFace: F, valign: 'top', margin: 0, fit: 'shrink'});
+  });
+  /* Points conformes et pièces manquantes */
+  const ok = blocks('Points conformes'), mq = blocks('Pièces manquantes et points à confirmer');
+  if (ok || mq) {
+    const s = slide('Points conformes et points ouverts'), cap = (a, n) => a.length > n ? a.slice(0, n).concat(['… et ' + (a.length - n) + ' autres (voir le rapport)']) : a;
+    const okL = (ok || []).filter(b => b.t === 'li').map(b => b.b + ' ' + b.x);
+    const tb = (mq || []).find(b => b.t === 'table'), ul = (mq || []).find(b => b.t === 'ul');
+    const opn = (tb ? tb.rows.map(r => r[0] + ' (' + r[1].toLowerCase() + ')') : []).concat(ul ? ul.items : []);
+    [[X, 'Points conformes', cap(okL, 10), '2E7D4F'], [X + CW / 2 + 0.2, 'Pièces et points à obtenir', cap(opn, 12), 'B85410']].forEach(([x, h, items, col]) => {
+      s.addText(h, {x, y: 1.2, w: CW / 2 - 0.2, h: 0.4, fontFace: F, fontSize: 15, bold: true, color: col, margin: 0});
+      s.addText(items.length ? items.map(t => ({text: t, options: {bullet: {indent: 15}, breakLine: true}})) : 'Aucun.', {x, y: 1.7, w: CW / 2 - 0.2, h: 5.1, fontFace: F, fontSize: 12, color: '1A1A1A', valign: 'top', margin: 0, paraSpaceAfter: 5, fit: 'shrink'});
+    });
+  }
+  /* Plan d'action */
+  const pa = blocks('Plan d\'action');
+  if (pa) { const t = pa.find(b => b.t === 'table'); if (t) { const s = slide('Plan d\'action'); const [r, o] = tbl(t, {}); s.addTable(r, o); } }
+  /* Conclusion */
+  const co = blocks('Conclusion');
+  if (co) { const s = slide('Conclusion'); s.addText(paraOf(co, 1500), {x: X, y: 1.3, w: CW, h: 5.4, fontFace: F, fontSize: 15, color: '333333', valign: 'top', margin: 0, paraSpaceAfter: 8, fit: 'shrink'}); }
+  return p.write({outputType: 'blob'});
 }
 
 /* ================== Fichiers ================== */
@@ -755,6 +996,7 @@ async function exportReport(kind) {
     if (kind === 'txt') await saveFile(fname(d, 'txt', 'rapport'), 'text/plain;charset=utf-8', '﻿' + toTXT(M));
     else if (kind === 'docx') await saveFile(fname(d, 'docx', 'rapport'), 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', await toDOCX(M));
     else if (kind === 'pdf') await saveFile(fname(d, 'pdf', 'rapport'), 'application/pdf', toPDF(M));
+    else if (kind === 'pptx') await saveFile(fname(d, 'pptx', 'presentation'), 'application/vnd.openxmlformats-officedocument.presentationml.presentation', await toPPTX(M));
     log(d, 'Rapport exporté (' + kind.toUpperCase() + ')'); touch(d);
   } catch (e) { console.error(e); toast('Export impossible : ' + (e.message || e)); }
 }
@@ -895,7 +1137,10 @@ function demo() {
   [['C101', 'c'], ['C102', 'c'], ['C304', 's', 'CDD pour accroissement fréquents chez ALP'], ['C306', 'c'], ['C312', 'nc', '6 salariés au-delà du contingent de 220 h'], ['C419', 's', 'Taux FNAL à confirmer pour BOR']].forEach(([id, r, com]) => Object.assign(cS(d, id), {r, com: com || ''}));
   const k1 = newConstat(d, 'C312'); Object.assign(k1, {titre: 'Contingent annuel d\'heures supplémentaires dépassé', crit: 'Critique', ent: 'ALP', sal: '6 salariés', ecart: '180', mois: '9', constat: 'Six salariés dépassent le contingent de 220 heures sur la période, sans contrepartie obligatoire en repos.', reco: 'Attribuer la contrepartie obligatoire en repos et suivre le cumul mensuel.', resp: 'Paie client'});
   const k2 = newConstat(d, 'C304'); Object.assign(k2, {titre: 'Recours fréquent aux CDD pour accroissement d\'activité', crit: 'Significatif', ent: 'ALP', risque: 'Exécution du contrat', forfait: '9000', constat: 'Douze CDD successifs pour accroissement d\'activité sur des postes permanents.', reco: 'Documenter le motif de chaque contrat et envisager des CDI.', resp: 'RH'});
-  d.constats.push(k1, k2);
+  k1.conf = 'Existence d\'un accord d\'entreprise fixant un autre contingent';
+  const k3 = newConstat(d, 'C402'); Object.assign(k3, {titre: 'Taux horaires sous le minimum conventionnel', crit: 'Modéré', ent: 'BOR', sal: '2 salariés', ecart: '45', mois: '9', constat: 'Deux salariés ont un taux horaire de base inférieur au minimum de leur coefficient.', reco: 'Régulariser les salaires de base et vérifier la grille à chaque revalorisation.', resp: 'Paie client', conf: 'Classification retenue pour ces deux salariés'});
+  const k4 = newConstat(d, 'C420'); Object.assign(k4, {titre: 'Classification conventionnelle absente de la DSN', crit: 'Amélioration', ent: 'ALP, BOR', constat: 'La rubrique de classification n\'est pas renseignée dans les DSN.', fond: 'Cahier technique DSN.', reco: 'Paramétrer la rubrique dans le logiciel de paie.', resp: 'Éditeur de paie'});
+  d.constats.push(k1, k2, k3, k4);
   d.et.cadrage = {deb: addDays(today(), -20), ech: addDays(today(), -14), subs: {0: addDays(today(), -18), 1: addDays(today(), -16), 2: addDays(today(), -16), 3: addDays(today(), -15)}};
   d.et.collecte = {deb: m.dEnvoi, ech: addDays(today(), 3), subs: {0: m.dEnvoi, 1: addDays(m.dEnvoi, 6)}};
   d.et.controles = {ech: addDays(today(), 10), subs: {0: addDays(today(), -3)}};
