@@ -873,7 +873,7 @@ var PptxGenJS=(S=>{function p(e,l,s,n){return new(s=s||Promise)(function(a,A){fu
 <script>{
 'use strict';
 /* ================== Référentiels ================== */
-const VERSION = '0.6.2';
+const VERSION = '0.6.3';
 const STORE = 'antevorta-audit-v1';
 const PST = [ // statuts de pièce
   ['', 'À demander', 'neutral'], ['dem', 'Demandée', 'ask'], ['ok', 'Fournie', 'ok'], ['part', 'Partielle', 'wait'],
@@ -1374,12 +1374,12 @@ function rdBlocks(d) {
 function vRedaction() {
   const d = D(), s = stats(d);
   const blocks = rdBlocks(d).map(b => `<div class="blk ${b.inc ? '' : 'off'}"><div class="blk-h"><input type="checkbox" data-act="rinc" data-v="${b.k}" ${b.inc ? 'checked' : ''} aria-label="Inclure"><h3>${b.l}</h3>
-      ${b.inc ? `<button class="btn sm ghost" data-act="rprop" data-v="${b.k}">Proposer un texte</button>` : '<span class="small muted">non repris</span>'}</div>
+      ${b.inc ? `<button class="btn sm ghost" data-act="rclr" data-v="${b.k}" title="Vider ce bloc (annulable)">Effacer</button><button class="btn sm ghost" data-act="rprop" data-v="${b.k}">Proposer un texte</button>` : '<span class="small muted">non repris</span>'}</div>
       <div class="blk-b"><textarea data-b="redac.${b.k}" data-pv="1" placeholder="${b.k === 'detail' || b.k === 'carto' ? 'Texte d\'introduction facultatif.' : 'Votre texte. « Proposer un texte » écrit un premier jet à partir du dossier.'}" style="min-height:${['synth', 'methode', 'limites'].includes(b.k) ? 130 : 80}px">${esc(d.redac[b.k] || '')}</textarea>
       <div class="auto">${esc(b.h)}</div></div></div>`).join('');
   const rv = d.rv.map(r => `<div class="rv ${r.st === 'l' ? 'l' : ''}"><input type="checkbox" data-act="rv-tg" data-v="${r.id}" ${r.st === 'l' ? 'checked' : ''} aria-label="Levé"><div><span class="rt">${esc(r.t)}</span><small>${esc(r.cible ? r.cible + ' · ' : '')}ouvert le ${fD(r.d)}${r.ech ? ' · échéance ' + fD(r.ech) : ''}${r.dl ? ' · levé le ' + fD(r.dl) : ''}</small></div><button class="icon" data-act="rv-del" data-v="${r.id}" aria-label="Supprimer">${IC.x}</button></div>`).join('');
   return `<div class="head"><div><h1 class="pg">Rédaction</h1><div class="sub">Chaque bloc devient une partie du rapport. Les tableaux (sociétés, constats, pièces, points conformes) sont repris automatiquement ; vous ajoutez le texte. L'aperçu se met à jour pendant la saisie.</div></div><span class="sp"></span>
-    <button class="btn" data-act="export" data-v="txt">${IC.dl}Texte</button><button class="btn" data-act="export" data-v="docx">${IC.dl}Word</button><button class="btn" data-act="export" data-v="pptx">${IC.dl}PowerPoint</button><button class="btn primary" data-act="export" data-v="pdf">${IC.dl}PDF</button>${window.self === window.top ? `<button class="btn ghost" data-act="print">Imprimer</button>` : ''}</div>
+    <button class="btn" data-act="export" data-v="txt">${IC.dl}Texte</button><button class="btn" data-act="export" data-v="docx">${IC.dl}Word</button><button class="btn" data-act="export" data-v="pptx">${IC.dl}PowerPoint</button><button class="btn primary" data-act="export" data-v="pdf">${IC.dl}PDF</button>${window.self === window.top ? `<button class="btn ghost" data-act="print">Imprimer</button>` : ''}<button class="btn ghost" data-act="rclr-all" title="Vider tous les blocs (annulable)">Tout effacer</button></div>
   <div class="rd"><div>
     ${blocks}
     <h2>Revue et visa</h2><div class="card pad" style="display:grid;gap:10px">
@@ -2142,6 +2142,11 @@ const A = {
   ovl: (el, e) => { if (e.target === el) { ui.cloudOpen = false; closeModal(); render(); } },
   cp: () => copyText($('#cp-t').value),
   rinc: el => { const d = D(); d.redac.inc[el.dataset.v] = el.checked; touch(d); render(); return 'pass'; },
+  rclr: el => { const d = D(), k = el.dataset.v, old = d.redac[k] || ''; if (!old.trim()) { toast('Ce bloc est déjà vide.'); return; } d.redac[k] = ''; touch(d); render();
+    toast('Texte effacé : ' + (REDAC.find(r => r[0] === k) || [, k])[1], () => { d.redac[k] = old; touch(d); render(); }); },
+  'rclr-all': () => { const d = D(), old = {}; REDAC.forEach(([k]) => { if ((d.redac[k] || '').trim()) old[k] = d.redac[k]; }); const n = Object.keys(old).length; if (!n) { toast('Aucun texte à effacer.'); return; }
+    confirmModal('Effacer tous les textes ?', 'Les ' + n + ' blocs rédigés seront vidés. Les tableaux repris automatiquement ne changent pas. Vous pourrez annuler juste après.', 'Tout effacer', () => { Object.keys(old).forEach(k => d.redac[k] = ''); log(d, 'Textes de rédaction effacés (' + n + ' blocs)'); touch(d); render();
+      toast(plural(n, 'bloc vidé', 'blocs vidés'), () => { Object.assign(d.redac, old); touch(d); render(); }); }); },
   rprop: el => { const d = D(), k = el.dataset.v, cur = (d.redac[k] || '').trim(), p = proposal(d, k);
     const apply = () => { d.redac[k] = p; touch(d); render(); };
     if (cur && cur !== p) confirmModal('Remplacer le texte ?', 'Le bloc contient déjà un texte. Le premier jet proposé le remplacera.', 'Remplacer', apply); else apply(); },
