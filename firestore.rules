@@ -1,6 +1,5 @@
 rules_version = '2';
 // Chaque utilisateur ne lit et n'écrit que ses propres documents, et seule l'adresse autorisée y accède.
-// Les dossiers sont chiffrés dans le navigateur (AES-256-GCM) avant l'envoi.
 service cloud.firestore {
   match /databases/{database}/documents {
     match /users/{uid}/{document=**} {

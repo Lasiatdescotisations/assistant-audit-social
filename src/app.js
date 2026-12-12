@@ -1,7 +1,7 @@
 {
 'use strict';
 /* ================== Référentiels ================== */
-const VERSION = '0.2.0';
+const VERSION = '0.3.0';
 const STORE = 'antevorta-audit-v1';
 const PST = [ // statuts de pièce
   ['', 'À demander', 'neutral'], ['dem', 'Demandée', 'ask'], ['ok', 'Fournie', 'ok'], ['part', 'Partielle', 'wait'],
@@ -987,16 +987,17 @@ const A = {
   export: el => exportReport(el.dataset.v),
   print: () => { $('#print').innerHTML = '<div class="doc">' + toHTML(buildReport(D())) + '</div>'; window.print(); }
 };
-/* ================== Synchronisation Firebase (chiffrée) ================== */
+/* ================== Synchronisation Firebase ================== */
 const FB_VER = '10.14.1';
 const PAGES_URL = 'https://lasiatdescotisations.github.io/assistant-audit-social/';
 const inFrame = window.self !== window.top;
-const C = {cfg: null, auth: null, db: null, user: null, key: null, st: 'off', msg: '', unsub: null, pend: new Set(), t: null, hasSalt: null};
+const C = {cfg: null, auth: null, db: null, user: null, st: 'off', msg: '', unsub: null, pend: new Set(), t: null, enc: {}};
 function cloudCfg() { try { const o = JSON.parse(localStorage.getItem(STORE + '-fb') || 'null'); if (o && o.apiKey) return o; } catch (e) {} return (typeof FB_DEFAULT !== 'undefined' && FB_DEFAULT && FB_DEFAULT.apiKey) ? FB_DEFAULT : null; }
 function loadScript(src) { return new Promise((res, rej) => { const s = document.createElement('script'); s.src = src; s.onload = res; s.onerror = () => rej(new Error('Firebase injoignable (hors ligne ?)')); document.head.appendChild(s); }); }
+const errMsg = e => e && e.code === 'permission-denied' ? 'accès refusé par les règles Firestore (adresse non autorisée ?)' : (e && (e.message || e.code)) || String(e);
 function setCloud(st, msg = '') {
   C.st = st; C.msg = msg;
-  const b = $('#cloud-btn'); if (b) { b.className = 'icon cloud st-' + st; b.title = {off: 'Synchronisation non configurée', file: 'Synchronisation disponible depuis l\'adresse github.io', frame: 'Synchronisation indisponible dans l\'aperçu', out: 'Non connecté', lock: 'Phrase secrète requise', busy: msg || 'Synchronisation…', ok: 'Synchronisé avec ' + (C.user ? C.user.email : ''), err: 'Erreur : ' + msg}[st] || ''; }
+  const b = $('#cloud-btn'); if (b) { b.className = 'icon cloud st-' + st; b.title = {off: 'Synchronisation non configurée', file: 'Synchronisation disponible depuis l\'adresse github.io', frame: 'Synchronisation indisponible dans l\'aperçu', out: 'Non connecté : cliquez pour vous connecter', busy: msg || 'Synchronisation…', ok: 'Synchronisé avec ' + (C.user ? C.user.email : ''), err: 'Erreur : ' + msg}[st] || ''; }
   const sy = $('#sync'); if (sy && storageOk) { sy.className = 'sync' + (st === 'busy' ? ' busy' : st === 'err' ? ' err' : ''); sy.querySelector('span').textContent = st === 'ok' ? 'Synchronisé' : st === 'busy' ? (msg || 'Synchronisation…') : st === 'err' ? 'Hors synchronisation' : 'Enregistré sur ce poste'; }
   if (ui.cloudOpen) cloudModal();
 }
@@ -1009,57 +1010,27 @@ async function cloudInit() {
     if (!window.firebase) { const b = 'https://www.gstatic.com/firebasejs/' + FB_VER + '/'; await loadScript(b + 'firebase-app-compat.js'); await loadScript(b + 'firebase-auth-compat.js'); await loadScript(b + 'firebase-firestore-compat.js'); }
     if (!firebase.apps.length) firebase.initializeApp(C.cfg);
     C.auth = firebase.auth(); C.db = firebase.firestore();
-    C.auth.onAuthStateChanged(async u => {
-      C.user = u; stopListen();
-      if (!u) { C.key = null; return setCloud('out'); }
-      C.key = C.key || await keyLoad(u.uid);
-      if (C.key) return cloudStart();
-      try { const s = await C.db.doc('users/' + u.uid).get(); C.hasSalt = s.exists && !!s.data().salt; setCloud('lock'); }
-      catch (e) { setCloud('err', errMsg(e)); }
-    });
+    C.auth.onAuthStateChanged(u => { C.user = u; stopListen(); if (!u) return setCloud('out'); cloudStart(); });
   } catch (e) { setCloud('err', errMsg(e)); }
-}
-const errMsg = e => e && e.code === 'permission-denied' ? 'accès refusé par les règles Firestore (adresse non autorisée ?)' : (e && (e.message || e.code)) || String(e);
-function b64e(buf) { const a = new Uint8Array(buf); let s = ''; for (let i = 0; i < a.length; i += 0x8000) s += String.fromCharCode.apply(null, a.subarray(i, i + 0x8000)); return btoa(s); }
-function b64d(s) { const b = atob(s), a = new Uint8Array(b.length); for (let i = 0; i < b.length; i++) a[i] = b.charCodeAt(i); return a; }
-async function derive(pass, salt) {
-  const base = await crypto.subtle.importKey('raw', new TextEncoder().encode(pass), 'PBKDF2', false, ['deriveKey']);
-  return crypto.subtle.deriveKey({name: 'PBKDF2', salt, iterations: 310000, hash: 'SHA-256'}, base, {name: 'AES-GCM', length: 256}, false, ['encrypt', 'decrypt']);
-}
-async function enc(key, obj) { const iv = crypto.getRandomValues(new Uint8Array(12)); const ct = await crypto.subtle.encrypt({name: 'AES-GCM', iv}, key, new TextEncoder().encode(JSON.stringify(obj))); return {iv: b64e(iv), ct: b64e(ct)}; }
-async function dec(key, o) { const pt = await crypto.subtle.decrypt({name: 'AES-GCM', iv: b64d(o.iv)}, key, b64d(o.ct)); return JSON.parse(new TextDecoder().decode(pt)); }
-function idb() { return new Promise((res, rej) => { const r = indexedDB.open('antevorta-audit', 1); r.onupgradeneeded = () => r.result.createObjectStore('keys'); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); }); }
-async function keySave(uid, key) { try { const db = await idb(); db.transaction('keys', 'readwrite').objectStore('keys').put(key, uid); } catch (e) {} }
-async function keyLoad(uid) { try { const db = await idb(); return await new Promise(res => { const r = db.transaction('keys').objectStore('keys').get(uid); r.onsuccess = () => res(r.result || null); r.onerror = () => res(null); }); } catch (e) { return null; } }
-async function keyDel(uid) { try { const db = await idb(); db.transaction('keys', 'readwrite').objectStore('keys').delete(uid); } catch (e) {} }
-async function unlock(pass, remember) {
-  const ref = C.db.doc('users/' + C.user.uid), snap = await ref.get(); let key;
-  if (!snap.exists || !snap.data().salt) {
-    const salt = crypto.getRandomValues(new Uint8Array(16)); key = await derive(pass, salt);
-    await ref.set({salt: b64e(salt), chk: await enc(key, {ok: 'antevorta-audit'}), cre: Date.now()});
-  } else {
-    const d = snap.data(); key = await derive(pass, b64d(d.salt));
-    try { if ((await dec(key, d.chk)).ok !== 'antevorta-audit') throw 0; } catch (e) { throw new Error('Phrase secrète incorrecte'); }
-  }
-  C.key = key; if (remember) await keySave(C.user.uid, key);
-  await cloudStart();
 }
 const col = () => C.db.collection('users/' + C.user.uid + '/dossiers');
 function stopListen() { if (C.unsub) { C.unsub(); C.unsub = null; } }
-async function applyRemote(id, r) {
+async function applyRemote(id, r, key) {
   const l = S.dossiers[id], lts = l ? (l.ts || 0) : ((S.tomb || {})[id] || 0);
+  if (r.ct && !key) { if (!r.del) C.enc[id] = r; return false; }
+  delete C.enc[id];
   if ((r.ts || 0) <= lts) return false;
   if (r.del) { if (l) { delete S.dossiers[id]; if (S.cur === id) S.cur = null; } (S.tomb = S.tomb || {})[id] = r.ts; save(); return true; }
-  try { const d = await dec(C.key, r); normalize(d); d.ts = r.ts; S.dossiers[id] = d; if (S.tomb) delete S.tomb[id]; save(); return true; }
-  catch (e) { console.warn('Dossier illisible avec cette clé', id); return false; }
+  try { const d = r.ct ? await dec(key, r) : JSON.parse(r.data); normalize(d); d.ts = r.ts; S.dossiers[id] = d; if (S.tomb) delete S.tomb[id]; save(); return true; }
+  catch (e) { console.warn('Dossier en ligne illisible', id, e); return false; }
 }
 async function cloudStart() {
   setCloud('busy', 'Synchronisation…');
   try {
     const snap = await col().get(), remote = {};
-    snap.docs.forEach(doc => remote[doc.id] = doc.data());
+    snap.docs.forEach(doc => { if (doc.id !== '_') remote[doc.id] = doc.data(); });
     for (const id in remote) await applyRemote(id, remote[id]);
-    for (const id in S.dossiers) { const r = remote[id]; if (!r || (S.dossiers[id].ts || 0) > (r.ts || 0)) C.pend.add(id); }
+    for (const id in S.dossiers) { const r = remote[id]; if (!r || r.ct || (S.dossiers[id].ts || 0) > (r.ts || 0)) C.pend.add(id); }
     for (const id in (S.tomb || {})) if (!remote[id] || !remote[id].del) C.pend.add(id);
     await flush();
     stopListen();
@@ -1068,6 +1039,7 @@ async function cloudStart() {
     }, e => setCloud('err', errMsg(e)));
     if (S.cur && !S.dossiers[S.cur]) S.cur = null;
     render(); setCloud('ok');
+    if (Object.keys(C.enc).length) toast(plural(Object.keys(C.enc).length, 'dossier chiffré') + ' par l\'ancienne version à récupérer', () => cloudModal(), 'Récupérer');
   } catch (e) { setCloud('err', errMsg(e)); }
 }
 function softRender() {
@@ -1076,57 +1048,61 @@ function softRender() {
   if (!D() && view !== 'dossiers') return go('dossiers');
   render();
 }
-function cloudQueue(id) { if (!C.key || !C.user) return; C.pend.add(id); clearTimeout(C.t); C.t = setTimeout(flush, 1500); setCloud('busy', 'Envoi…'); }
+function cloudQueue(id) { if (!C.user) return; C.pend.add(id); clearTimeout(C.t); C.t = setTimeout(flush, 1500); setCloud('busy', 'Envoi…'); }
 async function flush() {
-  if (!C.key || !C.user) return;
+  if (!C.user) return;
   const ids = [...C.pend]; C.pend.clear();
   try {
     for (const id of ids) {
       const d = S.dossiers[id];
-      if (d) { const e = await enc(C.key, d); await col().doc(id).set({iv: e.iv, ct: e.ct, ts: d.ts || Date.now(), v: VERSION}); }
+      if (d) await col().doc(id).set({data: JSON.stringify(d), code: d.meta.code || '', ts: d.ts || Date.now(), v: VERSION});
       else if ((S.tomb || {})[id]) await col().doc(id).set({del: true, ts: S.tomb[id]});
     }
     setCloud('ok');
-  } catch (e) { ids.forEach(i => C.pend.add(i)); setCloud('err', errMsg(e)); }
+  } catch (e) { ids.forEach(i => C.pend.add(i)); setCloud('err', /exceeds|too large|1048/i.test(e.message || '') ? 'dossier trop volumineux pour Firestore (1 Mo)' : errMsg(e)); }
+}
+/* Reprise des dossiers chiffrés envoyés par la version 0.2.0 (phrase secrète) */
+function b64d(s) { const b = atob(s), a = new Uint8Array(b.length); for (let i = 0; i < b.length; i++) a[i] = b.charCodeAt(i); return a; }
+async function derive(pass, salt) {
+  const base = await crypto.subtle.importKey('raw', new TextEncoder().encode(pass), 'PBKDF2', false, ['deriveKey']);
+  return crypto.subtle.deriveKey({name: 'PBKDF2', salt, iterations: 310000, hash: 'SHA-256'}, base, {name: 'AES-GCM', length: 256}, false, ['decrypt']);
+}
+async function dec(key, o) { const pt = await crypto.subtle.decrypt({name: 'AES-GCM', iv: b64d(o.iv)}, key, b64d(o.ct)); return JSON.parse(new TextDecoder().decode(pt)); }
+async function recoverEnc(pass) {
+  const u = await C.db.doc('users/' + C.user.uid).get(); if (!u.exists || !u.data().salt) throw new Error('Aucune phrase secrète enregistrée pour ce compte');
+  const key = await derive(pass, b64d(u.data().salt));
+  try { if ((await dec(key, u.data().chk)).ok !== 'antevorta-audit') throw 0; } catch (e) { throw new Error('Phrase secrète incorrecte'); }
+  for (const [id, r] of Object.entries(C.enc)) { delete S.dossiers[id]; await applyRemote(id, r, key); if (S.dossiers[id]) { S.dossiers[id].ts = Date.now(); C.pend.add(id); } }
+  await flush(); render(); toast('Dossiers récupérés et réenregistrés sans chiffrement');
 }
 function parseCfg(t) {
   const o = {}; String(t).replace(/["']?(\w+)["']?\s*:\s*["']([^"']+)["']/g, (_, k, v) => { o[k] = v; });
   return o.apiKey && o.projectId && o.authDomain ? {apiKey: o.apiKey, authDomain: o.authDomain, projectId: o.projectId, storageBucket: o.storageBucket || '', messagingSenderId: o.messagingSenderId || '', appId: o.appId || ''} : null;
 }
 function cloudModal() {
-  ui.cloudOpen = true; const st = C.st, u = C.user;
-  const stLbl = {ok: '<span class="chip c-ok">Synchronisé</span>', busy: '<span class="chip c-ask">' + esc(C.msg || 'Synchronisation…') + '</span>', err: '<span class="chip c-late">Erreur</span>', lock: '<span class="chip c-wait">Verrouillé</span>', out: '<span class="chip c-wait">Non connecté</span>'}[st] || '';
+  ui.cloudOpen = true; const st = C.st, u = C.user, nEnc = Object.keys(C.enc).length;
+  const stLbl = {ok: '<span class="chip c-ok">Synchronisé</span>', busy: '<span class="chip c-ask">' + esc(C.msg || 'Synchronisation…') + '</span>', err: '<span class="chip c-late">Erreur</span>'}[st] || '';
   let b = '';
   if (st === 'frame' || st === 'file') b = `<div class="info">La synchronisation entre postes fonctionne depuis l'adresse en ligne de l'assistant : <a href="${PAGES_URL}" target="_blank" rel="noopener">${PAGES_URL}</a>${st === 'frame' ? '. L\'aperçu Claude bloque les connexions vers Firebase.' : '. Le fichier ouvert en local reste utilisable hors ligne, avec ses données propres à ce poste.'}</div>`;
-  else if (st === 'off') b = `<div class="info">Aucun projet Firebase n'est configuré. Collez ici le bloc <code>firebaseConfig</code> de la console Firebase (Paramètres du projet › Vos applications). Il n'est pas secret.</div><textarea id="fb-cfg" style="font-family:var(--mono);font-size:12px" placeholder="const firebaseConfig = { apiKey: &quot;…&quot;, authDomain: &quot;…&quot;, projectId: &quot;…&quot;, … };"></textarea><div><button class="btn primary" data-act="fb-save">Enregistrer la configuration</button></div>`;
-  else if (st === 'out') b = `<p style="margin:0">Connectez-vous pour retrouver vos dossiers sur tous vos postes. Ils sont chiffrés dans le navigateur avant l'envoi.</p><div><button class="btn primary" data-act="fb-in">Se connecter avec Google</button></div>`;
-  else if (st === 'lock') b = `<p style="margin:0">Connecté : <b>${esc(u && u.email)}</b>.</p>${C.hasSalt ? '<div class="info">Saisissez votre phrase secrète pour déchiffrer vos dossiers.</div>' : '<div class="info warn">Première connexion : choisissez une phrase secrète (12 caractères au moins). Elle chiffre vos dossiers avant l\'envoi. Elle n\'est stockée nulle part : si vous la perdez, les dossiers en ligne sont illisibles. Gardez vos exports JSON.</div>'}
-    <label class="fld"><span>Phrase secrète</span><input type="password" id="fb-p1" autocomplete="${C.hasSalt ? 'current-password' : 'new-password'}"></label>
-    ${C.hasSalt ? '' : '<label class="fld"><span>Confirmer la phrase secrète</span><input type="password" id="fb-p2" autocomplete="new-password"></label>'}
-    <label class="sub-i"><input type="checkbox" id="fb-rem" checked> Mémoriser la clé sur ce poste (à décocher sur un poste partagé)</label><div id="fb-err" class="small" style="color:var(--stop)"></div>
-    <div><button class="btn primary" data-act="fb-unlock">${C.hasSalt ? 'Déverrouiller' : 'Créer la phrase et synchroniser'}</button> <button class="btn ghost" data-act="fb-out">Se déconnecter</button></div>`;
-  else b = `<dl class="kv"><dt>Compte</dt><dd>${esc(u ? u.email : '—')}</dd><dt>État</dt><dd>${stLbl}${st === 'err' ? ' <span class="small">' + esc(C.msg) + '</span>' : ''}</dd><dt>Dossiers</dt><dd>${Object.keys(S.dossiers).length} sur ce poste</dd><dt>Chiffrement</dt><dd>AES-256-GCM, clé dérivée de votre phrase secrète (PBKDF2, 310 000 itérations). Firebase ne reçoit que du contenu chiffré.</dd></dl>
-    <div class="lnk"><button class="btn" data-act="fb-sync">Synchroniser maintenant</button><button class="btn" data-act="fb-forget">Oublier la clé sur ce poste</button><button class="btn" data-act="fb-out">Se déconnecter</button></div>`;
-  const extra = (st !== 'frame' && C.cfg) ? `<details class="small muted"><summary>Options avancées</summary><div class="lnk" style="margin-top:8px"><button class="btn sm" data-act="fb-reset">Changer de projet Firebase</button><button class="btn sm danger" data-act="wipe">Effacer les dossiers de ce poste</button></div></details>` : `<details class="small muted"><summary>Options avancées</summary><div class="lnk" style="margin-top:8px"><button class="btn sm danger" data-act="wipe">Effacer les dossiers de ce poste</button></div></details>`;
+  else if (st === 'off') b = `<div class="info">Aucun projet Firebase n'est configuré. Collez ici le bloc <code>firebaseConfig</code> de la console Firebase (Paramètres du projet › Vos applications). Il n'est pas secret.</div><textarea id="fb-cfg" style="font-family:var(--mono);font-size:12px"></textarea><div><button class="btn primary" data-act="fb-save">Enregistrer la configuration</button></div>`;
+  else if (st === 'out' || (st === 'busy' && !u)) b = `<p style="margin:0">Connectez-vous avec votre compte Google pour retrouver vos dossiers sur tous vos postes.</p><div><button class="btn primary" data-act="fb-in" ${st === 'busy' ? 'disabled' : ''}>Se connecter avec Google</button></div>`;
+  else b = `<dl class="kv"><dt>Compte</dt><dd>${esc(u ? u.email : '—')}</dd><dt>État</dt><dd>${stLbl}${st === 'err' ? ' <span class="small">' + esc(C.msg) + '</span>' : ''}</dd><dt>Dossiers</dt><dd>${Object.keys(S.dossiers).length} sur ce poste</dd><dt>Stockage</dt><dd>Firestore, région Europe. Seul votre compte y accède (règles d'accès du projet).</dd></dl>
+    ${nEnc ? `<div class="info warn">${plural(nEnc, 'dossier a été envoyé chiffré', 'dossiers ont été envoyés chiffrés')} par la version précédente. Saisissez la phrase secrète choisie alors pour ${nEnc > 1 ? 'les' : 'le'} récupérer ; ${nEnc > 1 ? 'ils seront réenregistrés' : 'il sera réenregistré'} sans chiffrement.</div>
+      <div class="grid"><label class="fld w2"><span>Ancienne phrase secrète</span><input type="password" id="fb-old"></label></div><div id="fb-err" class="small" style="color:var(--stop)"></div><div><button class="btn primary" data-act="fb-recover">Récupérer</button></div>` : ''}
+    <div class="lnk"><button class="btn" data-act="fb-sync">Synchroniser maintenant</button><button class="btn" data-act="fb-out">Se déconnecter</button></div>`;
+  const adv = `<details class="small muted"><summary>Options avancées</summary><div class="lnk" style="margin-top:8px">${C.cfg && st !== 'frame' ? '<button class="btn sm" data-act="fb-reset">Changer de projet Firebase</button>' : ''}<button class="btn sm danger" data-act="wipe">Effacer les dossiers de ce poste</button></div></details>`;
   modal(`<div class="modal"><div class="modal-h"><h3>Compte et synchronisation</h3><button class="icon" data-act="close" aria-label="Fermer">${IC.x}</button></div><div class="modal-b">${b}
-    <p class="small muted" style="margin:0">Les dossiers restent aussi enregistrés dans ce navigateur, en clair : sur un poste partagé, effacez-les après usage. L'export JSON reste la sauvegarde de secours.</p>${extra}</div></div>`);
+    <p class="small muted" style="margin:0">Les dossiers restent aussi enregistrés dans ce navigateur : sur un poste partagé, déconnectez-vous et effacez-les après usage. L'export JSON reste la sauvegarde de secours.</p>${adv}</div></div>`);
 }
 Object.assign(A, {
   cloud: () => cloudModal(),
   'fb-save': () => { const c = parseCfg($('#fb-cfg').value); if (!c) { toast('Configuration incomplète : il faut au moins apiKey, authDomain et projectId'); return; } try { localStorage.setItem(STORE + '-fb', JSON.stringify(c)); } catch (e) {} location.reload(); },
   'fb-reset': () => confirmModal('Changer de projet Firebase', 'La configuration de ce poste sera effacée ; la page se recharge. Les dossiers locaux sont conservés.', 'Effacer la configuration', () => { try { localStorage.removeItem(STORE + '-fb'); } catch (e) {} location.reload(); }),
-  'fb-in': async () => { try { await C.auth.signInWithPopup(new firebase.auth.GoogleAuthProvider()); } catch (e) { if (e.code !== 'auth/popup-closed-by-user') toast('Connexion impossible : ' + errMsg(e)); } },
-  'fb-out': async () => { if (C.user) await keyDel(C.user.uid); C.key = null; await C.auth.signOut(); toast('Déconnecté. Les dossiers restent sur ce poste.'); },
-  'fb-forget': async () => { if (C.user) await keyDel(C.user.uid); toast('Clé oubliée : la phrase secrète sera redemandée au prochain chargement'); },
+  'fb-in': async () => { try { await C.auth.signInWithPopup(new firebase.auth.GoogleAuthProvider()); } catch (e) { if (e.code !== 'auth/popup-closed-by-user' && e.code !== 'auth/cancelled-popup-request') toast('Connexion impossible : ' + errMsg(e)); } },
+  'fb-out': async () => { await C.auth.signOut(); toast('Déconnecté. Les dossiers restent sur ce poste.'); },
   'fb-sync': () => cloudStart(),
-  'fb-unlock': async () => {
-    const p1 = $('#fb-p1').value, p2 = $('#fb-p2') ? $('#fb-p2').value : p1, err = $('#fb-err');
-    if (!C.hasSalt && p1.length < 12) { err.textContent = '12 caractères au moins.'; return; }
-    if (p1 !== p2) { err.textContent = 'Les deux saisies diffèrent.'; return; }
-    err.textContent = 'Déchiffrement…';
-    try { await unlock(p1, $('#fb-rem').checked); } catch (e) { const x = $('#fb-err'); if (x) x.textContent = errMsg(e); }
-  },
-  wipe: () => confirmModal('Effacer les dossiers de ce poste', 'Les dossiers enregistrés dans ce navigateur seront supprimés. Ceux synchronisés restent en ligne et reviendront à la prochaine connexion.', 'Effacer', () => { S = {v: 1, cur: null, dossiers: {}}; try { localStorage.removeItem(STORE); } catch (e) {} if (C.user) keyDel(C.user.uid); C.key = null; ui.cloudOpen = false; go('dossiers'); render(); toast('Dossiers effacés de ce poste'); })
+  'fb-recover': async () => { const err = $('#fb-err'); err.textContent = 'Déchiffrement…'; try { await recoverEnc($('#fb-old').value); } catch (e) { const x = $('#fb-err'); if (x) x.textContent = errMsg(e); } },
+  wipe: () => confirmModal('Effacer les dossiers de ce poste', 'Les dossiers enregistrés dans ce navigateur seront supprimés. Ceux synchronisés restent en ligne et reviendront à la prochaine connexion.', 'Effacer', () => { S = {v: 1, cur: null, dossiers: {}}; try { localStorage.removeItem(STORE); } catch (e) {} go('dossiers'); render(); toast('Dossiers effacés de ce poste'); })
 });
 
 document.addEventListener('click', e => {

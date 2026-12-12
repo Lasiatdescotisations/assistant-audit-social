@@ -1,6 +1,6 @@
 # Assistant Audit Social, par Antevorta
 
-Version **alpha 0.2.0**.
+Version **alpha 0.3.0**.
 
 En ligne : https://lasiatdescotisations.github.io/assistant-audit-social/
 
@@ -11,10 +11,11 @@ Page web autonome qui accompagne un audit social et paie : dossiers multiples, p
 - Les dossiers sont enregistrés dans le navigateur (localStorage) : rien n'est envoyé sur un serveur. Exporter chaque dossier en JSON pour l'archiver ou le reprendre sur un autre poste.
 
 ## Synchronisation entre postes (Firebase)
-- Connexion Google ; base Firestore en région eur3 (Europe) ; règles dans `firestore.rules` (seule l'adresse autorisée accède à ses propres documents).
-- Chaque dossier est chiffré dans le navigateur avec une clé dérivée d'une phrase secrète (PBKDF2-SHA256, 310 000 itérations, AES-256-GCM). Firebase ne stocke que du contenu chiffré. Phrase perdue = dossiers en ligne illisibles : garder les exports JSON.
-- La configuration web Firebase (`src/firebase-config.json`) n'est pas secrète ; la sécurité repose sur les règles et le chiffrement.
-- La synchronisation fonctionne depuis l'adresse github.io (pas depuis le fichier ouvert en local, ni dans l'aperçu claude.ai).
+- Connexion avec le compte Google ; base Firestore en région eur3 (Europe).
+- Règles dans `firestore.rules` : seule l'adresse autorisée lit et écrit, et uniquement ses propres documents (`users/{uid}/dossiers/{id}`).
+- La configuration web Firebase (`src/firebase-config.json`) n'est pas secrète ; la sécurité repose sur les règles d'accès.
+- La synchronisation fonctionne depuis l'adresse github.io (pas depuis le fichier ouvert en local, ni dans l'aperçu claude.ai). Conflit entre deux postes : la version la plus récente l'emporte.
+- La version 0.2.0 chiffrait les dossiers avec une phrase secrète ; la 0.3.0 sait les récupérer (Compte et synchronisation › Récupérer) puis les réenregistre en clair.
 
 ## Modifier
 - `src/page.html` : structure et styles ; `src/app.js` : logique ; `src/kit.json` : pièces et contrôles issus du kit v2 ; `src/firebase-config.json` : projet Firebase.
