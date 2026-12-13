@@ -266,6 +266,11 @@ table.t2{border-collapse:collapse;width:100%;font-size:13px}
 .blk{border:1px solid var(--line);border-radius:10px;background:var(--surface);margin-bottom:10px}
 .blk-h{display:flex;gap:9px;align-items:center;padding:10px 12px;flex-wrap:wrap}
 .blk-h h3{margin:0;font-size:14px;flex:1}
+.blk.val{border-color:var(--accent);box-shadow:inset 3px 0 0 var(--accent)}
+.vbox{display:inline-flex;align-items:center;gap:6px;font:600 12px var(--sans);color:var(--muted);border:1px solid var(--line);border-radius:999px;padding:3px 10px 3px 7px;cursor:pointer;user-select:none}
+.vbox.on{color:var(--accent);border-color:var(--accent);background:var(--accent-soft,#e1efeb)}
+.vbox.warn{color:var(--todo);border-color:var(--todo);background:var(--todo-soft)}
+.vbox input{margin:0;accent-color:var(--accent)}
 .blk-b{padding:0 12px 12px;display:grid;gap:8px}
 .blk.off .blk-b{display:none}
 .blk.off h3{color:var(--muted)}
@@ -876,7 +881,7 @@ var PptxGenJS=(S=>{function p(e,l,s,n){return new(s=s||Promise)(function(a,A){fu
 <script>{
 'use strict';
 /* ================== Référentiels ================== */
-const VERSION = '0.6.8';
+const VERSION = '0.6.9';
 const STORE = 'antevorta-audit-v1';
 const PST = [ // statuts de pièce
   ['', 'À demander', 'neutral'], ['dem', 'Demandée', 'ask'], ['ok', 'Fournie', 'ok'], ['part', 'Partielle', 'wait'],
@@ -1019,6 +1024,8 @@ function calc(d, c) {
 }
 // Pièce « assumée » : manquante ou partielle, mais jugée non bloquante (motif tracé)
 const pAsm = (d, id) => { const x = pS(d, id); return !!(x.asm && ['', 'dem', 'part', 'abs'].includes(x.st || '')); };
+// Bloc de rédaction validé : la validation porte sur le texte tel qu'il était au moment de la coche ; toute modification la lève.
+const rOk = (d, k) => { const o = (d.redac.ok || {})[k]; return !!(o && o.t === (d.redac[k] || '')); };
 function stats(d) {
   const P = allP(d).filter(p => pApp(d, p)), C = allC(d).filter(c => cApp(d, c));
   const pc = {}; PST.forEach(s => pc[s[0]] = 0); P.forEach(p => pc[pS(d, p.id).st || '']++);
@@ -1027,7 +1034,7 @@ function stats(d) {
   const cNeed = C.length - cc.so, cDone = cc.c + cc.s + cc.nc;
   const byCrit = {}; CRIT.forEach(k => byCrit[k[0]] = {n: 0, t: 0});
   let tot = 0; d.constats.forEach(c => { const t = calc(d, c).total; tot += t; if (byCrit[c.crit]) { byCrit[c.crit].n++; byCrit[c.crit].t += t; } });
-  const rb = rdBlocks(d), rFilled = rb.filter(b => b.inc && (b.auto || (d.redac[b.k] || '').trim())).length;
+  const rb = rdBlocks(d), rFilled = rb.filter(b => b.inc && rOk(d, b.k)).length;
   const relance = P.filter(p => ['dem', 'part'].includes(pS(d, p.id).st) && !pAsm(d, p.id));
   const aDemander = P.filter(p => !pS(d, p.id).st && !pAsm(d, p.id));
   const asm = P.filter(p => pAsm(d, p.id));
@@ -1143,7 +1150,7 @@ function vTableau() {
       <a class="card kpi" href="#constats"><span class="k">Exposition estimée</span><span class="v">${eur(s.tot)}</span>
         <div class="track">${segs(CRIT.map(k => [s.byCrit[k[0]].n, CRCOL[k[0]]]), d.constats.length)}</div>
         <span class="s">${plural(d.constats.length, 'constat')}, charges incluses (${Math.round(num(m.taux) * 100)} %)</span></a>
-      <a class="card kpi" href="#redaction"><span class="k">Rapport</span><span class="v">${s.rFilled}<small> / ${s.rb.filter(b => b.inc).length} blocs</small></span>
+      <a class="card kpi" href="#redaction"><span class="k">Rapport</span><span class="v">${s.rFilled}<small> / ${s.rb.filter(b => b.inc).length} blocs validés</small></span>
         <div class="track"><i style="width:${pct(s.rFilled, s.rb.filter(b => b.inc).length)}%;background:var(--accent)"></i></div>
         <span class="s">${d.visa.date ? 'Visé par ' + esc(d.visa.nom) + ' le ' + fD(d.visa.date) : s.rvOpen ? plural(s.rvOpen, 'point de revue ouvert', 'points de revue ouverts') : 'Projet, non visé'}</span></a>
     </div>
@@ -1385,12 +1392,14 @@ function rdBlocks(d) {
 }
 function vRedaction() {
   const d = D(), s = stats(d);
-  const blocks = rdBlocks(d).map(b => `<div class="blk ${b.inc ? '' : 'off'}"><div class="blk-h"><input type="checkbox" data-act="rinc" data-v="${b.k}" ${b.inc ? 'checked' : ''} aria-label="Inclure"><h3>${b.l}</h3>
+  const blocks = rdBlocks(d).map(b => { const ok = rOk(d, b.k), o = (d.redac.ok || {})[b.k], can = b.auto || (d.redac[b.k] || '').trim();
+    return `<div class="blk ${b.inc ? '' : 'off'} ${b.inc && ok ? 'val' : ''}"><div class="blk-h"><input type="checkbox" data-act="rinc" data-v="${b.k}" ${b.inc ? 'checked' : ''} aria-label="Inclure"><h3>${b.l}</h3>
+      ${b.inc ? `<label class="vbox ${ok ? 'on' : o ? 'warn' : ''}" title="${ok ? 'Validé le ' + fD(o.d) : o ? 'Texte modifié depuis la validation du ' + fD(o.d) : can ? 'Cocher quand le texte est prêt' : 'Rien à valider : le bloc est vide'}"><input type="checkbox" data-act="rok" data-v="${b.k}" ${ok ? 'checked' : ''} ${can || ok ? '' : 'disabled'}>${ok ? 'Validé' : o ? 'À revalider' : 'Valider'}</label>` : ''}
       ${b.inc ? `<button class="btn sm ghost" data-act="rclr" data-v="${b.k}" title="Vider ce bloc (annulable)">Effacer</button><button class="btn sm ghost" data-act="rprop" data-v="${b.k}">Proposer un texte</button>` : '<span class="small muted">non repris</span>'}</div>
       <div class="blk-b"><textarea data-b="redac.${b.k}" data-pv="1" placeholder="${b.k === 'detail' || b.k === 'carto' ? 'Texte d\'introduction facultatif.' : 'Votre texte. « Proposer un texte » écrit un premier jet à partir du dossier.'}" style="min-height:${['synth', 'methode', 'limites'].includes(b.k) ? 130 : 80}px">${esc(d.redac[b.k] || '')}</textarea>
-      <div class="auto">${esc(b.h)}</div></div></div>`).join('');
+      <div class="auto">${esc(b.h)}</div></div></div>`; }).join('');
   const rv = d.rv.map(r => `<div class="rv ${r.st === 'l' ? 'l' : ''}"><input type="checkbox" data-act="rv-tg" data-v="${r.id}" ${r.st === 'l' ? 'checked' : ''} aria-label="Levé"><div><span class="rt">${esc(r.t)}</span><small>${esc(r.cible ? r.cible + ' · ' : '')}ouvert le ${fD(r.d)}${r.ech ? ' · échéance ' + fD(r.ech) : ''}${r.dl ? ' · levé le ' + fD(r.dl) : ''}</small></div><button class="icon" data-act="rv-del" data-v="${r.id}" aria-label="Supprimer">${IC.x}</button></div>`).join('');
-  return `<div class="head"><div><h1 class="pg">Rédaction</h1><div class="sub">Chaque bloc devient une partie du rapport. Les tableaux (sociétés, constats, pièces, points conformes) sont repris automatiquement ; vous ajoutez le texte. L'aperçu se met à jour pendant la saisie.</div></div><span class="sp"></span>
+  return `<div class="head"><div><h1 class="pg">Rédaction</h1><div class="sub"><b>${s.rFilled} / ${s.rb.filter(b => b.inc).length} blocs validés.</b> Seuls les blocs validés font avancer la rédaction ; un texte modifié après validation est à revalider. Les tableaux sont repris automatiquement ; l'aperçu se met à jour pendant la saisie.</div></div><span class="sp"></span>
     <button class="btn" data-act="export" data-v="txt">${IC.dl}Texte</button><button class="btn" data-act="export" data-v="docx">${IC.dl}Word</button><button class="btn" data-act="export" data-v="pptx">${IC.dl}PowerPoint</button><button class="btn primary" data-act="export" data-v="pdf">${IC.dl}PDF</button>${window.self === window.top ? `<button class="btn ghost" data-act="print">Imprimer</button>` : ''}<button class="btn ghost" data-act="rprop-all" title="Remplir les blocs avec les textes proposés (annulable)">Proposer tous les textes</button><button class="btn ghost" data-act="rclr-all" title="Vider tous les blocs (annulable)">Tout effacer</button></div>
   <div class="rd"><div>
     ${blocks}
@@ -2174,6 +2183,9 @@ const A = {
   close: () => { ui.cloudOpen = false; closeModal(); render(); },
   ovl: (el, e) => { if (e.target === el) { ui.cloudOpen = false; closeModal(); render(); } },
   cp: () => copyText($('#cp-t').value),
+  rok: el => { const d = D(), k = el.dataset.v; d.redac.ok = d.redac.ok || {}; const l = (REDAC.find(r => r[0] === k) || [, k])[1];
+    if (el.checked) { d.redac.ok[k] = {d: today(), t: d.redac[k] || ''}; log(d, 'Rédaction : bloc « ' + l + ' » validé'); } else { delete d.redac.ok[k]; log(d, 'Rédaction : validation du bloc « ' + l + ' » retirée'); }
+    touch(d); render(); return 'pass'; },
   rinc: el => { const d = D(); d.redac.inc[el.dataset.v] = el.checked; touch(d); render(); return 'pass'; },
   rclr: el => { const d = D(), k = el.dataset.v, old = d.redac[k] || ''; if (!old.trim()) { toast('Ce bloc est déjà vide.'); return; } d.redac[k] = ''; touch(d); render();
     toast('Texte effacé : ' + (REDAC.find(r => r[0] === k) || [, k])[1], () => { d.redac[k] = old; touch(d); render(); }); },

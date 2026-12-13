@@ -266,6 +266,11 @@ table.t2{border-collapse:collapse;width:100%;font-size:13px}
 .blk{border:1px solid var(--line);border-radius:10px;background:var(--surface);margin-bottom:10px}
 .blk-h{display:flex;gap:9px;align-items:center;padding:10px 12px;flex-wrap:wrap}
 .blk-h h3{margin:0;font-size:14px;flex:1}
+.blk.val{border-color:var(--accent);box-shadow:inset 3px 0 0 var(--accent)}
+.vbox{display:inline-flex;align-items:center;gap:6px;font:600 12px var(--sans);color:var(--muted);border:1px solid var(--line);border-radius:999px;padding:3px 10px 3px 7px;cursor:pointer;user-select:none}
+.vbox.on{color:var(--accent);border-color:var(--accent);background:var(--accent-soft,#e1efeb)}
+.vbox.warn{color:var(--todo);border-color:var(--todo);background:var(--todo-soft)}
+.vbox input{margin:0;accent-color:var(--accent)}
 .blk-b{padding:0 12px 12px;display:grid;gap:8px}
 .blk.off .blk-b{display:none}
 .blk.off h3{color:var(--muted)}
