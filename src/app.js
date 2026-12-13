@@ -1,7 +1,7 @@
 {
 'use strict';
 /* ================== Référentiels ================== */
-const VERSION = '0.6.9';
+const VERSION = '0.7.0';
 const STORE = 'antevorta-audit-v1';
 const PST = [ // statuts de pièce
   ['', 'À demander', 'neutral'], ['dem', 'Demandée', 'ask'], ['ok', 'Fournie', 'ok'], ['part', 'Partielle', 'wait'],
@@ -259,7 +259,7 @@ function vTableau() {
   }).join('');
   const maxT = Math.max(1, ...CRIT.map(k => s.byCrit[k[0]].t));
   return `<div class="head"><div><h1 class="pg">${esc(m.code || 'Dossier sans code')}</h1><div class="sub">${esc(TYPES[m.type].l)}${m.type === 'th' && m.theme ? ' : ' + esc(m.theme) : ''} · pour ${esc(m.dest)}${m.d1 ? ' · période du ' + fD(m.d1) + ' au ' + fD(m.d2) : ''} · ${plural(d.entites.length, 'société')}, effectif ${effectif(d) || 'non renseigné'}</div></div><span class="sp"></span>
-    <button class="btn" data-act="exp-json" data-v="${d.id}">${IC.dl}Exporter le dossier</button><button class="btn primary" data-act="go" data-v="redaction">Rédiger le rapport</button></div>
+    <button class="btn" data-act="kit-dossier" title="Le dossier au format du kit d'audit (Excel), à jour à l'instant de l'export">${IC.dl}Kit Excel</button><button class="btn" data-act="exp-json" data-v="${d.id}">${IC.dl}Exporter le dossier</button><button class="btn primary" data-act="go" data-v="redaction">Rédiger le rapport</button></div>
     <div class="kpis">
       <a class="card kpi" href="#pieces"><span class="k">Collecte des pièces</span><span class="v">${s.pGot}<small> / ${s.pNeed}</small>${s.asm.length ? `<span class="asm-k">+ ${s.asm.length} assumée${s.asm.length > 1 ? 's' : ''}</span>` : ''}</span>
         <div class="track">${segs([[s.pc.ok + s.pc.dsn, 'var(--accent)'], [s.asm.length, 'repeating-linear-gradient(135deg,var(--vio) 0 3px,var(--vio-soft) 3px 6px)'], [pn('part'), 'var(--todo)'], [pn('dem'), 'var(--inv)'], [pn('abs'), 'var(--stop)']], s.pNeed)}</div>
@@ -423,7 +423,7 @@ function vControles() {
     return sec('c-' + b, esc(b.replace(/^\d+\.\s*/, '')), items.map(c => ctlRow(d, c)).join(''), `${ko ? `<span class="chip c-wait">${ko} à traiter</span>` : ''}<span class="cnt">${done}/${app.length}</span>${minibar(done, app.length)}`, /^\d/.test(b) ? b[0] : '+');
   }).join('');
   return `<div class="head"><div><h1 class="pg">Contrôles</h1><div class="sub">${s.cDone} réalisés sur ${s.cNeed} applicables · ${s.cc.nc} non conformes, ${s.cc.s} à surveiller. Un contrôle non conforme ou à surveiller peut ouvrir un constat prérempli.</div></div><span class="sp"></span>
-    <button class="btn" data-act="imp-xlsx" data-v="cur">${IC.ul}Importer le kit prérempli (DSN)</button></div>
+    <button class="btn" data-act="kit-dossier" title="Le dossier au format du kit d'audit (Excel)">${IC.dl}Exporter en kit Excel</button><button class="btn" data-act="imp-xlsx" data-v="cur">${IC.ul}Importer le kit prérempli (DSN)</button></div>
   <div class="tools"><input type="search" id="q" placeholder="Rechercher (thème, règle, article, n°)" value="${esc(ui.q)}">
     <div class="seg">${[['app', 'Applicables'], ['todo', 'À réaliser'], ['ko', 'À traiter'], ['all', 'Tous']].map(([k, l]) => `<button class="${ui.cf === k ? 'on' : ''}" data-act="cf" data-v="${k}">${l}</button>`).join('')}</div>
     <button class="btn ghost" data-act="xc-add">${IC.plus}Contrôle</button></div>
@@ -1022,6 +1022,82 @@ async function toPPTX(M) {
   return p.write({outputType: 'blob'});
 }
 
+/* ================== Export du dossier au format du kit Excel ================== */
+async function toKitXLSX(d) {
+  const b = atob(KIT_XLSX), u = new Uint8Array(b.length); for (let i = 0; i < b.length; i++) u[i] = b.charCodeAt(i);
+  const z = await JSZip.loadAsync(u), P = new DOMParser(), XS = new XMLSerializer(), NS = 'http://schemas.openxmlformats.org/spreadsheetml/2006/main';
+  const wb = P.parseFromString(await z.file('xl/workbook.xml').async('string'), 'application/xml'), rels = P.parseFromString(await z.file('xl/_rels/workbook.xml.rels').async('string'), 'application/xml'), rmap = {};
+  for (const r of rels.getElementsByTagName('Relationship')) rmap[r.getAttribute('Id')] = r.getAttribute('Target');
+  const path = {}; for (const s of wb.getElementsByTagName('sheet')) { const rid = s.getAttribute('r:id') || s.getAttributeNS('http://schemas.openxmlformats.org/officeDocument/2006/relationships', 'id'); let t = rmap[rid] || ''; path[s.getAttribute('name')] = t.startsWith('/') ? t.slice(1) : 'xl/' + t.replace(/^\.\//, ''); }
+  const colN = c => [...c].reduce((n, ch) => n * 26 + ch.charCodeAt(0) - 64, 0);
+  const docs = {};
+  const sheet = async name => { if (!docs[name]) docs[name] = P.parseFromString(await z.file(path[name]).async('string'), 'application/xml'); return docs[name]; };
+  // Écrit une valeur (texte, nombre, date ISO) dans une cellule ; garde le style, ne touche jamais une formule sauf force
+  const set = (doc, ref, v, o = {}) => {
+    const [, col, rn] = ref.match(/([A-Z]+)(\d+)/), sd = doc.getElementsByTagNameNS(NS, 'sheetData')[0];
+    let row = [...sd.getElementsByTagNameNS(NS, 'row')].find(r => r.getAttribute('r') === rn);
+    if (!row) { row = doc.createElementNS(NS, 'row'); row.setAttribute('r', rn); const nx = [...sd.getElementsByTagNameNS(NS, 'row')].find(r => +r.getAttribute('r') > +rn); sd.insertBefore(row, nx || null); }
+    let c = [...row.getElementsByTagNameNS(NS, 'c')].find(x => x.getAttribute('r') === ref);
+    if (c && c.getElementsByTagNameNS(NS, 'f').length && !o.force) return;
+    if (!c) { c = doc.createElementNS(NS, 'c'); c.setAttribute('r', ref); const nx = [...row.getElementsByTagNameNS(NS, 'c')].find(x => colN(x.getAttribute('r').replace(/\d+/, '')) > colN(col)); row.insertBefore(c, nx || null);
+      if (o.styleFrom) { const s = o.styleFrom.getAttribute && o.styleFrom.getAttribute('s'); if (s) c.setAttribute('s', s); } }
+    if (o.styleFrom && o.styleFrom.getAttribute && (o.forceStyle || !c.getAttribute('s')) && o.styleFrom.getAttribute('s')) c.setAttribute('s', o.styleFrom.getAttribute('s'));
+    while (c.firstChild) c.removeChild(c.firstChild); c.removeAttribute('t');
+    if (v === '' || v === null || v === undefined) return;
+    if (typeof v === 'number' || (o.num && !isNaN(num(v)) && String(v).trim() !== '')) { const e = doc.createElementNS(NS, 'v'); e.textContent = String(typeof v === 'number' ? v : num(v)); c.appendChild(e); return; }
+    if (o.date) { const dt = parseD(v); if (dt) { const e = doc.createElementNS(NS, 'v'); e.textContent = String(Math.round((Date.UTC(dt.getFullYear(), dt.getMonth(), dt.getDate()) - Date.UTC(1899, 11, 30)) / 864e5)); c.appendChild(e); return; } }
+    c.setAttribute('t', 'inlineStr'); const is = doc.createElementNS(NS, 'is'), t = doc.createElementNS(NS, 't'); t.setAttribute('xml:space', 'preserve'); t.textContent = String(v).replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/g, ''); is.appendChild(t); c.appendChild(is);
+  };
+  const cellOf = (doc, ref) => [...doc.getElementsByTagNameNS(NS, 'c')].find(x => x.getAttribute('r') === ref);
+  const m = d.meta;
+  /* Mission */
+  const mi = await sheet('Mission');
+  set(mi, 'B4', m.code || ''); set(mi, 'B5', m.dest || ''); set(mi, 'B7', (d.entites.find(e => e.idcc) || {}).idcc || '');
+  set(mi, 'B9', m.d1 || '', {date: 1}); set(mi, 'B10', m.d2 || '', {date: 1}); set(mi, 'B11', m.dEnvoi || '', {date: 1});
+  set(mi, 'B14', m.mods && m.mods.cac ? 'Oui' : 'Non'); set(mi, 'B15', m.mods && m.mods.dd ? 'Oui' : 'Non'); set(mi, 'B16', m.mods && m.mods.th ? 'Oui' : 'Non');
+  if (m.type === 'th' && m.theme) set(mi, 'C16', 'Thème : ' + m.theme);
+  set(mi, 'B18', num(m.taux) || 0.42);
+  /* Entités */
+  const en = await sheet('Entités');
+  d.entites.slice(0, 15).forEach((e, i) => { const r = 6 + i; set(en, 'A' + r, e.code || ''); set(en, 'B' + r, e.siren || ''); set(en, 'C' + r, e.ape || ''); set(en, 'D' + r, e.idcc || ''); set(en, 'E' + r, e.eff || '', {num: 1}); set(en, 'AA' + r, e.rem || ''); });
+  /* Pièces */
+  const PL = {dem: 'Demandée', ok: 'Reçue', part: 'Partielle', abs: 'Manquante', na: 'Sans objet', dsn: 'Remplacée par la DSN'};
+  const pi = await sheet('Pièces'), pRows = {};
+  for (const c of pi.getElementsByTagNameNS(NS, 'c')) { const ref = c.getAttribute('r'); if (!/^A\d+$/.test(ref)) continue; const t = c.textContent.trim(); if (/^P\d+/.test(t)) pRows[t] = +ref.slice(1); }
+  let pLast = Math.max(7, ...Object.values(pRows));
+  allP(d).forEach(p => {
+    const x = pS(d, p.id); let r = pRows[p.id];
+    if (!r) { r = ++pLast; const tpl = cellOf(pi, 'C8'); set(pi, 'A' + r, p.id, {styleFrom: cellOf(pi, 'A8')}); set(pi, 'B' + r, p.dom, {styleFrom: cellOf(pi, 'B8')}); set(pi, 'C' + r, p.lib, {styleFrom: tpl}); set(pi, 'D' + r, p.prec || '', {styleFrom: cellOf(pi, 'D8')}); set(pi, 'E' + r, 'Ajoutée', {styleFrom: cellOf(pi, 'E8')}); set(pi, 'G' + r, 'Oui', {styleFrom: cellOf(pi, 'F8')}); }
+    const sty = {styleFrom: cellOf(pi, 'H8')};
+    set(pi, 'H' + r, PL[x.st] || '', sty); set(pi, 'I' + r, x.dr || '', {date: 1, forceStyle: 1, styleFrom: cellOf(pi, 'I8')});
+    set(pi, 'J' + r, [x.ent ? '[' + x.ent + ']' : '', x.com || '', pAsm(d, p.id) ? 'Assumée (non bloquante)' + (x.asm.m ? ' : ' + x.asm.m : '') : '', x.dd ? 'demandée le ' + fD(x.dd) : '', x.n ? plural(x.n, 'relance') : ''].filter(Boolean).join(' · '), {styleFrom: cellOf(pi, 'J8')});
+  });
+  /* Contrôles */
+  const RL = {c: 'Conforme', s: 'À surveiller', nc: 'Non conforme', so: 'Sans objet'};
+  const co = await sheet('Contrôles'), cRows = {};
+  for (const c of co.getElementsByTagNameNS(NS, 'c')) { const ref = c.getAttribute('r'); if (!/^A\d+$/.test(ref)) continue; const t = c.textContent.trim(); if (/^C\d+/.test(t)) cRows[t] = +ref.slice(1); }
+  let cLast = Math.max(7, ...Object.values(cRows));
+  allC(d).forEach(c => {
+    const x = cS(d, c.id); let r = cRows[c.id];
+    if (!r) { r = ++cLast; [['A', c.id], ['B', c.bloc], ['C', c.theme], ['D', c.ctl], ['E', c.att], ['F', c.src], ['G', c.pieces], ['H', c.pop], ['I', c.risque], ['J', 'Ajouté'], ['L', 'Oui']].forEach(([k, v]) => set(co, k + r, v || '', {styleFrom: cellOf(co, k + '8')})); }
+    const sty = k => ({styleFrom: cellOf(co, k + '8')});
+    set(co, 'M' + r, RL[x.r] || '', sty('M')); set(co, 'N' + r, x.ft || '', sty('N')); set(co, 'O' + r, [x.ent ? '[' + x.ent + ']' : '', x.com || ''].filter(Boolean).join(' '), sty('O'));
+  });
+  /* Constats : la ligne d'exemple est remplacée */
+  const cs = await sheet('Constats');
+  for (let r = 6; r <= 105; r++) ['B', 'D', 'E', 'F', 'G', 'H', 'I', 'N', 'P', 'R', 'S'].forEach(k => set(cs, k + r, ''));
+  d.constats.slice(0, 100).forEach((c, i) => { const r = 6 + i;
+    set(cs, 'B' + r, c.ctl || ''); set(cs, 'D' + r, [c.titre, c.constat && c.constat !== c.titre ? c.constat : ''].filter(Boolean).join(' : ') + (c.ent ? ' [' + c.ent + ']' : ''));
+    set(cs, 'E' + r, c.sal || ''); set(cs, 'F' + r, c.risque || ''); set(cs, 'G' + r, c.crit || '');
+    set(cs, 'H' + r, c.ecart || '', {num: 1}); set(cs, 'I' + r, c.mois || '', {num: 1}); set(cs, 'N' + r, c.forfait || '', {num: 1});
+    set(cs, 'P' + r, [c.reco, c.conf ? 'À confirmer : ' + c.conf : ''].filter(Boolean).join(' · ')); set(cs, 'R' + r, c.resp || ''); set(cs, 'S' + r, c.suivi || 'À traiter'); });
+  for (const [n, doc] of Object.entries(docs)) z.file(path[n], XS.serializeToString(doc));
+  // Excel recalcule tout à l'ouverture
+  let cp = wb.getElementsByTagNameNS(NS, 'calcPr')[0]; if (!cp) { cp = wb.createElementNS(NS, 'calcPr'); wb.documentElement.appendChild(cp); } cp.setAttribute('fullCalcOnLoad', '1');
+  z.file('xl/workbook.xml', XS.serializeToString(wb));
+  return z.generateAsync({type: 'blob', mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', compression: 'DEFLATE'});
+}
+
 /* ================== Fichiers ================== */
 let dlCap;
 async function saveFile(name, mime, data) {
@@ -1236,6 +1312,7 @@ const A = {
   dup: el => { const s = S.dossiers[el.dataset.v]; const d = JSON.parse(JSON.stringify(s)); d.id = uid(); d.meta.code = (d.meta.code || '') + ' (copie)'; d.visa = {nom: '', date: ''}; d.log = []; log(d, 'Dossier dupliqué depuis ' + (s.meta.code || 'sans code')); S.dossiers[d.id] = d; touch(d); render(); },
   del: el => { const d = S.dossiers[el.dataset.v]; confirmModal('Supprimer le dossier ' + (d.meta.code || ''), 'Le dossier sera effacé de ce navigateur et, si vous êtes connecté, de la sauvegarde en ligne. Exportez-le en JSON d\'abord si vous voulez le garder.', 'Supprimer', () => { delete S.dossiers[d.id]; (S.tomb = S.tomb || {})[d.id] = Date.now(); if (S.cur === d.id) S.cur = null; save(); cloudQueue(d.id); render(); toast('Dossier supprimé', () => { S.dossiers[d.id] = d; delete S.tomb[d.id]; touch(d); render(); }); }); },
   'exp-json': el => exportJSON(el.dataset.v),
+  'kit-dossier': async () => { const d = D(); if (!d) return; try { await saveFile(fname(d, 'xlsx', 'kit'), 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', await toKitXLSX(d)); log(d, 'Kit Excel exporté'); touch(d); } catch (e) { console.error(e); toast('Export impossible : ' + (e.message || e)); } },
   'kit-xlsx': () => { const b = atob(KIT_XLSX), a = new Uint8Array(b.length); for (let i = 0; i < b.length; i++) a[i] = b.charCodeAt(i); saveFile('Kit_audit_social_v2_vierge.xlsx', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', new Blob([a], {type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'})); },
   'imp-json': () => $('#file-json').click(),
   'imp-xlsx': el => { ui.xlTarget = el.dataset.v; $('#file-xlsx').click(); },
