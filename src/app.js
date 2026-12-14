@@ -1,7 +1,7 @@
 {
 'use strict';
 /* ================== Référentiels ================== */
-const VERSION = '0.7.0';
+const VERSION = '0.7.1';
 const STORE = 'antevorta-audit-v1';
 const PST = [ // statuts de pièce
   ['', 'À demander', 'neutral'], ['dem', 'Demandée', 'ask'], ['ok', 'Fournie', 'ok'], ['part', 'Partielle', 'wait'],
@@ -209,6 +209,7 @@ function render(top) {
   const f = {dossiers: vDossiers, tableau: vTableau, mission: vMission, pieces: vPieces, controles: vControles, constats: vConstats, redaction: vRedaction}[view];
   $('#main').innerHTML = f();
   if (view === 'redaction') refreshPreview();
+  document.querySelectorAll('textarea.autog').forEach(autoGrow);
   window.scrollTo(0, top ? 0 : y);
   if (ui.pan) renderPan();
 }
@@ -462,16 +463,19 @@ function vConstats() {
     <button class="btn" data-act="sort-cst">Trier par criticité</button><button class="btn primary" data-act="cst-new">${IC.plus}Nouveau constat</button></div>
     ${sum}${d.constats.map((c, i) => cstCard(d, c, i)).join('') || '<div class="card empty"><b>Aucun constat</b>Ouvrez un constat depuis un contrôle non conforme, ou créez-en un ici.</div>'}`;
 }
+const TITLE_MAX = 110;
+function titleHint(t) { const n = (t || '').length; return n > TITLE_MAX ? `<b style="color:var(--todo)">${n} caractères : titre long, mettez le détail dans « Constat »</b>` : n ? n + ' / ' + TITLE_MAX + ' caractères conseillés' : ''; }
+function autoGrow(el) { el.style.height = 'auto'; el.style.height = el.scrollHeight + 2 + 'px'; }
 function cstCard(d, c, i) {
   const k = calc(d, c), open = ui.open.has('k' + c.id), b = 'constats.' + i + '.';
   const ctl = allC(d).find(x => x.id === c.ctl);
   const crit = CRIT.find(x => x[0] === c.crit);
-  return `<div class="cs" id="cst-${c.id}"><div class="cs-h" data-act="toggle" data-v="k${c.id}"><span class="n">${i + 1}</span><span class="crit cr-${esc(c.crit)}">${esc(c.crit)}</span><span class="ti">${esc(c.titre || 'Constat sans titre')}</span>
+  return `<div class="cs" id="cst-${c.id}"><div class="cs-h" data-act="toggle" data-v="k${c.id}"><span class="n">${i + 1}</span><span class="crit cr-${esc(c.crit)}">${esc(c.crit)}</span><span class="ti" data-ti="${c.id}">${esc(c.titre || 'Constat sans titre')}</span>
     <span class="small muted">${esc(c.ctl || '')}${c.ent ? ' · ' + esc(c.ent) : ''}</span><span class="eur" data-calc="tot-${c.id}">${k.total ? eur(k.total) : 'non chiffré'}</span>
     <span class="chip ${c.suivi === 'Régularisé' ? 'c-ok' : c.suivi === 'En cours' ? 'c-ask' : 'c-neutral'}">${esc(c.suivi || 'À traiter')}</span>
     <button class="icon" aria-label="Détail" style="${open ? 'transform:rotate(180deg)' : ''}">${IC.more}</button></div>
     ${open ? `<div class="cs-b">
-      <div class="grid"><label class="fld w2"><span>Titre du constat</span><input data-b="${b}titre" value="${esc(c.titre)}"></label>
+      <div class="grid"><label class="fld wfull"><span>Titre du constat <em class="tcount" data-tc="${c.id}">${titleHint(c.titre)}</em></span><textarea class="autog" rows="1" data-b="${b}titre" data-tid="${c.id}" placeholder="Une phrase qui dit le problème ; le détail va dans « Constat »">${esc(c.titre)}</textarea></label>
         <label class="fld"><span>Contrôle de référence</span><select data-b="${b}ctl"><option value="">—</option>${allC(d).map(x => `<option value="${esc(x.id)}" ${x.id === c.ctl ? 'selected' : ''}>${esc(x.id + ' · ' + x.ctl.slice(0, 60))}</option>`).join('')}</select></label>
         <label class="fld"><span>Criticité</span><select data-b="${b}crit" data-rr="1">${CRIT.map(x => `<option ${x[0] === c.crit ? 'selected' : ''}>${x[0]}</option>`).join('')}</select></label>
         <label class="fld"><span>Nature du risque</span><select data-b="${b}risque" data-rr="1">${RISQUES.map(x => `<option ${x[0] === c.risque ? 'selected' : ''}>${x[0]}</option>`).join('')}</select></label>
@@ -1287,7 +1291,11 @@ document.addEventListener('input', e => {
   setP(d, el.dataset.b, el.value); touch(d);
   if (el.dataset.cc) { const c = d.constats.find(x => x.id === el.dataset.cc); const box = document.querySelector(`[data-calc="box-${c.id}"]`); if (box) box.innerHTML = calcBox(d, c); const tt = document.querySelector(`[data-calc="tot-${c.id}"]`); if (tt) { const k = calc(d, c); tt.textContent = k.total ? eur(k.total) : 'non chiffré'; } }
   if (el.dataset.pv) { clearTimeout(pvT); pvT = setTimeout(refreshPreview, 200); }
+  if (el.dataset.tid) { const id = el.dataset.tid, h = document.querySelector(`[data-ti="${id}"]`), tc = document.querySelector(`[data-tc="${id}"]`); if (h) h.textContent = el.value || 'Constat sans titre'; if (tc) tc.innerHTML = titleHint(el.value); }
+  if (el.classList.contains('autog')) autoGrow(el);
 });
+// Titre : pas de retour à la ligne (Entrée valide), hauteur ajustée au contenu
+document.addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.classList && e.target.classList.contains('autog')) { e.preventDefault(); e.target.blur(); } });
 document.addEventListener('change', e => {
   const el = e.target;
   if (el.id === 'entf') { ui.ent = el.value; render(); return; }
