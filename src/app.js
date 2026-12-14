@@ -1,7 +1,7 @@
 {
 'use strict';
 /* ================== Référentiels ================== */
-const VERSION = '0.7.2';
+const VERSION = '0.7.3';
 const STORE = 'antevorta-audit-v1';
 const PST = [ // statuts de pièce
   ['', 'À demander', 'neutral'], ['dem', 'Demandée', 'ask'], ['ok', 'Fournie', 'ok'], ['part', 'Partielle', 'wait'],
@@ -146,19 +146,22 @@ function calc(d, c) {
 const pAsm = (d, id) => { const x = pS(d, id); return !!(x.asm && ['', 'dem', 'part', 'abs'].includes(x.st || '')); };
 // Bloc de rédaction validé : la validation porte sur le texte tel qu'il était au moment de la coche ; toute modification la lève.
 const rOk = (d, k) => { const o = (d.redac.ok || {})[k]; return !!(o && o.t === (d.redac[k] || '')); };
+// Contrôle traité : résultat saisi, revu par l'auditeur, ou rattaché à un constat
+const cTreated = (d, c) => { const x = cS(d, c.id); return ['c', 's', 'nc'].includes(x.r) || !!x.rev || d.constats.some(k => k.ctl === c.id); };
 function stats(d) {
   const P = allP(d).filter(p => pApp(d, p)), C = allC(d).filter(c => cApp(d, c));
   const pc = {}; PST.forEach(s => pc[s[0]] = 0); P.forEach(p => pc[pS(d, p.id).st || '']++);
   const cc = {}; CRES.forEach(s => cc[s[0]] = 0); C.forEach(c => cc[cS(d, c.id).r || 'nt']++);
   const pNeed = P.length - pc.na, pGot = pc.ok + pc.dsn;
-  const cNeed = C.length - cc.so, cDone = cc.c + cc.s + cc.nc;
+  const cNeed = C.length - cc.so, cDone = C.filter(c => cS(d, c.id).r !== 'so' && cTreated(d, c)).length;
+  const cRevNt = C.filter(c => (cS(d, c.id).r || 'nt') === 'nt' && cTreated(d, c)).length;
   const byCrit = {}; CRIT.forEach(k => byCrit[k[0]] = {n: 0, t: 0});
   let tot = 0; d.constats.forEach(c => { const t = calc(d, c).total; tot += t; if (byCrit[c.crit]) { byCrit[c.crit].n++; byCrit[c.crit].t += t; } });
   const rb = rdBlocks(d), rFilled = rb.filter(b => b.inc && rOk(d, b.k)).length;
   const relance = P.filter(p => ['dem', 'part'].includes(pS(d, p.id).st) && !pAsm(d, p.id));
   const aDemander = P.filter(p => !pS(d, p.id).st && !pAsm(d, p.id));
   const asm = P.filter(p => pAsm(d, p.id));
-  return {P, C, pc, cc, pNeed, pGot, cNeed, cDone, byCrit, tot, rb, rFilled, relance, aDemander, asm, rvOpen: d.rv.filter(r => r.st !== 'l').length};
+  return {P, C, pc, cc, pNeed, pGot, cNeed, cDone, byCrit, tot, rb, rFilled, relance, aDemander, asm, cRevNt, rvOpen: d.rv.filter(r => r.st !== 'l').length};
 }
 function etapeState(d, e) {
   const s = d.et[e.k] || {}; const subs = s.subs || {};
@@ -265,9 +268,9 @@ function vTableau() {
       <a class="card kpi" href="#pieces"><span class="k">Collecte des pièces</span><span class="v">${s.pGot}<small> / ${s.pNeed}</small>${s.asm.length ? `<span class="asm-k">+ ${s.asm.length} assumée${s.asm.length > 1 ? 's' : ''}</span>` : ''}</span>
         <div class="track">${segs([[s.pc.ok + s.pc.dsn, 'var(--accent)'], [s.asm.length, 'repeating-linear-gradient(135deg,var(--vio) 0 3px,var(--vio-soft) 3px 6px)'], [pn('part'), 'var(--todo)'], [pn('dem'), 'var(--inv)'], [pn('abs'), 'var(--stop)']], s.pNeed)}</div>
         <span class="s">${[s.asm.length ? `<b style="color:var(--vio)">${s.asm.length} assumée${s.asm.length > 1 ? 's' : ''}</b>` : '', pn('part') + ' partielle' + (pn('part') > 1 ? 's' : ''), pn('dem') + ' demandée' + (pn('dem') > 1 ? 's' : ''), pn('abs') + ' absente' + (pn('abs') > 1 ? 's' : ''), pn('') + ' à demander'].filter(Boolean).join(' · ')}${s.asm.length ? ' (hors assumées)' : ''}</span></a>
-      <a class="card kpi" href="#controles"><span class="k">Contrôles réalisés</span><span class="v">${s.cDone}<small> / ${s.cNeed}</small></span>
-        <div class="track">${segs([[s.cc.c, 'var(--accent)'], [s.cc.s, 'var(--todo)'], [s.cc.nc, 'var(--stop)']], s.cNeed)}</div>
-        <span class="s">${s.cc.c} conformes · ${s.cc.s} à surveiller · ${s.cc.nc} non conformes${s.cc.so ? ` · <b style="color:var(--muted)">${s.cc.so} écarté${s.cc.so > 1 ? 's' : ''} (sans objet)</b>` : ''}</span></a>
+      <a class="card kpi" href="#controles"><span class="k">Contrôles traités</span><span class="v">${s.cDone}<small> / ${s.cNeed}</small></span>
+        <div class="track">${segs([[s.cc.c, 'var(--accent)'], [s.cRevNt, 'repeating-linear-gradient(135deg,var(--accent) 0 3px,var(--accent-soft) 3px 6px)'], [s.cc.s, 'var(--todo)'], [s.cc.nc, 'var(--stop)']], s.cNeed)}</div>
+        <span class="s">${s.cc.c} conformes · ${s.cc.s} à surveiller · ${s.cc.nc} non conformes${s.cRevNt ? ` · <b style="color:var(--accent)">${s.cRevNt} revus sans test</b>` : ''}${s.cc.so ? ` · <b style="color:var(--muted)">${s.cc.so} écarté${s.cc.so > 1 ? 's' : ''} (sans objet)</b>` : ''}</span></a>
       <a class="card kpi" href="#constats"><span class="k">Exposition estimée</span><span class="v">${eur(s.tot)}</span>
         <div class="track">${segs(CRIT.map(k => [s.byCrit[k[0]].n, CRCOL[k[0]]]), d.constats.length)}</div>
         <span class="s">${plural(d.constats.length, 'constat')}, charges incluses (${Math.round(num(m.taux) * 100)} %)</span></a>
@@ -412,18 +415,19 @@ function vControles() {
   const filt = c => {
     const app = cApp(d, c), r = cS(d, c.id).r || 'nt';
     if (ui.cf === 'app' && !app) return false;
-    if (ui.cf === 'todo' && !(app && r === 'nt')) return false;
+    if (ui.cf === 'todo' && !(app && r === 'nt' && !cTreated(d, c))) return false;
     if (ui.cf === 'ko' && !(app && ['s', 'nc'].includes(r))) return false;
     return !q || (c.id + ' ' + c.theme + ' ' + c.ctl + ' ' + c.att + ' ' + c.src).toLowerCase().includes(q);
   };
-  const blocs = [...new Set(allC(d).map(c => c.bloc))];
+  const blocs = [...new Set(allC(d).map(c => c.bloc))]; ui.cgrp = [];
   const body = blocs.map((b, i) => {
     const items = allC(d).filter(c => c.bloc === b && filt(c)); if (!items.length) return '';
-    const app = items.filter(c => cApp(d, c)), done = app.filter(c => (cS(d, c.id).r || 'nt') !== 'nt').length;
+    const app = items.filter(c => cApp(d, c)), done = app.filter(c => cS(d, c.id).r !== 'so' && cTreated(d, c)).length;
     const ko = app.filter(c => ['s', 'nc'].includes(cS(d, c.id).r)).length;
-    return sec('c-' + b, esc(b.replace(/^\d+\.\s*/, '')), items.map(c => ctlRow(d, c)).join(''), `${ko ? `<span class="chip c-wait">${ko} à traiter</span>` : ''}<span class="cnt">${done}/${app.length}</span>${minibar(done, app.length)}`, /^\d/.test(b) ? b[0] : '+');
+    const gi = (ui.cgrp = ui.cgrp || []).push({g: b.replace(/^\d+\.\s*/, ''), ids: app.filter(c => cS(d, c.id).r !== 'so').map(c => c.id)}) - 1;
+    return sec('c-' + b, esc(b.replace(/^\d+\.\s*/, '')), items.map(c => ctlRow(d, c)).join(''), `<button class="btn sm ghost" data-act="crev-bloc" data-v="${gi}" title="Marquer comme revus tous les contrôles affichés du bloc (annulable)" ${app.length ? '' : 'disabled'}>Bloc revu</button>${ko ? `<span class="chip c-wait">${ko} à traiter</span>` : ''}<span class="cnt">${done}/${app.length}</span>${minibar(done, app.length)}`, /^\d/.test(b) ? b[0] : '+');
   }).join('');
-  return `<div class="head"><div><h1 class="pg">Contrôles</h1><div class="sub">${s.cDone} réalisés sur ${s.cNeed} applicables · ${s.cc.nc} non conformes, ${s.cc.s} à surveiller. Un contrôle non conforme ou à surveiller peut ouvrir un constat prérempli.</div></div><span class="sp"></span>
+  return `<div class="head"><div><h1 class="pg">Contrôles</h1><div class="sub">${s.cDone} traités sur ${s.cNeed} applicables${s.cRevNt ? ' (dont ' + s.cRevNt + ' revus sans test)' : ''} · ${s.cc.nc} non conformes, ${s.cc.s} à surveiller. Un contrôle non conforme ou à surveiller peut ouvrir un constat prérempli.</div></div><span class="sp"></span>
     <button class="btn" data-act="kit-dossier" title="Le dossier au format du kit d'audit (Excel)">${IC.dl}Exporter en kit Excel</button><button class="btn" data-act="imp-xlsx" data-v="cur">${IC.ul}Importer le kit prérempli (DSN)</button></div>
   <div class="tools"><input type="search" id="q" placeholder="Rechercher (thème, règle, article, n°)" value="${esc(ui.q)}">
     <div class="seg">${[['app', 'Applicables'], ['todo', 'À réaliser'], ['ko', 'À traiter'], ['all', 'Tous']].map(([k, l]) => `<button class="${ui.cf === k ? 'on' : ''}" data-act="cf" data-v="${k}">${l}</button>`).join('')}</div>
@@ -439,9 +443,10 @@ function ctlRow(d, c) {
     <div class="ir"><button class="box ${['c', 's', 'nc'].includes(x.r) ? 'on' : ''}" data-act="ctick" data-v="${esc(c.id)}" aria-label="Conforme" title="Cocher = conforme">${['c', 's', 'nc'].includes(x.r) ? '✓' : ''}</button>
       <div data-act="toggle" data-v="c${esc(c.id)}" style="cursor:pointer"><div class="t">${esc(c.ctl)}</div><div class="h"><span class="tag">${esc(c.id)}</span> ${c.mod !== 'Socle' ? `<span class="tag mod">${esc(c.mod)}</span> ` : ''}${esc(c.theme)}${c.dsn ? ' · <span style="color:var(--vio)">test DSN</span>' : ''}${links.length ? ` · <b style="color:var(--stop)">${plural(links.length, 'constat')}</b>` : ''}${x.com ? ' · ' + esc(x.com) : ''}${app ? '' : ' · hors périmètre'}</div></div>
       <button class="chip c-${r[2]}" data-act="toggle" data-v="c${esc(c.id)}">${r[1]}</button>
-      <div class="dts">${x.ent ? esc(x.ent) : ''}</div>
+      <div class="dts">${x.rev ? `<span class="rev-b" title="Revu par ${esc(x.rev.by || 'l\'auditeur')} le ${fD(x.rev.d)}">✓ Revu</span>` : (x.r || 'nt') === 'nt' && links.length ? '<span class="muted small">traité via constat</span>' : ''}${x.ent ? (x.rev || links.length ? '<br>' : '') + esc(x.ent) : ''}</div>
       <button class="icon" data-act="toggle" data-v="c${esc(c.id)}" aria-label="Détail" style="${open ? 'transform:rotate(180deg)' : ''}">${IC.more}</button></div>
-    ${open ? `<div class="exp"><div class="states">${CRES.map(s => `<button class="chip c-${s[2]} ${s[0] === (x.r || 'nt') ? 'on' : ''}" data-act="cset" data-v="${esc(c.id)}" data-s="${s[0]}">${s[1]}</button>`).join('')}</div>
+    ${open ? `<div class="exp"><div class="states">${CRES.map(s => `<button class="chip c-${s[2]} ${s[0] === (x.r || 'nt') ? 'on' : ''}" data-act="cset" data-v="${esc(c.id)}" data-s="${s[0]}">${s[1]}</button>`).join('')}
+        <label class="vbox ${x.rev ? 'on' : ''}" style="margin-left:auto" title="Revue humaine : le contrôle compte comme traité, même non testé"><input type="checkbox" data-act="crev" data-v="${esc(c.id)}" ${x.rev ? 'checked' : ''}>${x.rev ? 'Revu le ' + fD(x.rev.d) + (x.rev.by ? ' par ' + esc(x.rev.by) : '') : 'Revu par l\'auditeur'}</label></div>
       <dl class="kv"><dt>Attendu</dt><dd>${esc(c.att)}</dd><dt>Source</dt><dd>${esc(c.src)}</dd><dt>Population</dt><dd>${esc(c.pop)}${c.seuil ? ' · sociétés de ' + c.seuil + ' salariés et plus' + (d.entites.length ? ' (' + nEnt + ' sur ' + d.entites.length + ')' : '') : ''}</dd>
       <dt>Risque</dt><dd>${esc(c.risque)}</dd>${c.dsn ? `<dt>Test DSN</dt><dd>${esc(c.dsn)}</dd>` : ''}
       <dt>Pièces</dt><dd class="lnk">${pcs.map(id => { const pp = allP(d).find(p => p.id === id); const st = pst(pS(d, id).st); return pp ? `<span class="chip c-${st[2]}" title="${esc(pp.lib)}">${esc(id)} · ${st[1]}</span>` : esc(id); }).join(' ') || esc(c.pieces)}</dd></dl>
@@ -651,7 +656,7 @@ function buildReport(d) {
     const tbc = s.C.filter(c => cS(d, c.id).r === 's' && !d.constats.some(k => k.ctl === c.id)).map(c => c.ctl + (cS(d, c.id).com ? ' : ' + lcFirst(cS(d, c.id).com) : '') + ' (' + c.id + ').');
     sorted.filter(x => x.c.conf).forEach(x => tbc.push(x.c.conf.replace(/\.?$/, '') + ' (constat ' + (x.i + 1) + ').'));
     if (tbc.length) { M.push({t: 'h3', x: 'Points à confirmer avec le client'}); M.push({t: 'ul', items: tbc}); }
-    const nt = s.C.filter(c => (cS(d, c.id).r || 'nt') === 'nt').length;
+    const nt = s.C.filter(c => (cS(d, c.id).r || 'nt') === 'nt' && !cTreated(d, c)).length;
     if (nt) M.push({t: 'p', x: plural(nt, 'contrôle applicable reste', 'contrôles applicables restent') + ' à réaliser.'});
   }
   if (inc('plan') && d.constats.length) {
@@ -1396,6 +1401,10 @@ const A = {
   },
   'xc-del': el => { const d = D(); d.xc = d.xc.filter(c => c.id !== el.dataset.v); delete d.ct[el.dataset.v]; touch(d); render(); },
   ctick: el => { const d = D(), id = el.dataset.v, x = cS(d, id); x.r = ['c', 's', 'nc'].includes(x.r) ? 'nt' : 'c'; log(d, id + ' : ' + cres(x.r)[1].toLowerCase()); touch(d); render(); },
+  crev: el => { const d = D(), id = el.dataset.v, x = cS(d, id); if (el.checked) { x.rev = {d: today(), by: d.meta.auditeur || ''}; log(d, id + ' : revu par l\'auditeur'); } else { delete x.rev; log(d, id + ' : revue retirée'); } touch(d); render(); return 'pass'; },
+  'crev-bloc': el => { const G = ui.cgrp && ui.cgrp[+el.dataset.v]; if (!G) return; const d = D(), t = today(), ids = G.ids.filter(id => !cS(d, id).rev); if (!ids.length) { toast('Tous les contrôles du bloc sont déjà revus.'); return; }
+    ids.forEach(id => cS(d, id).rev = {d: t, by: d.meta.auditeur || ''}); log(d, G.g + ' : ' + plural(ids.length, 'contrôle revu', 'contrôles revus')); touch(d); render();
+    toast(plural(ids.length, 'contrôle revu', 'contrôles revus'), () => { ids.forEach(id => delete cS(d, id).rev); touch(d); render(); }); },
   cset: el => { const d = D(), id = el.dataset.v, x = cS(d, id); x.r = el.dataset.s; log(d, id + ' : ' + cres(x.r)[1].toLowerCase()); touch(d); render(); },
   goctl: el => { const id = el.dataset.v; ui.cf = 'all'; ui.q = ''; ui.open.add('c' + id); const c = allC(D()).find(x => x.id === id); if (c) ui.fold.delete('c-' + c.bloc); closeModal(); go('controles'); setTimeout(() => { const t = document.getElementById('ctl-' + id); if (t) t.scrollIntoView({block: 'center'}); }, 60); },
   gocst: el => { const id = el.dataset.v; ui.open.add('k' + id); go('constats'); setTimeout(() => { const t = document.getElementById('cst-' + id); if (t) t.scrollIntoView({block: 'start'}); }, 60); },
