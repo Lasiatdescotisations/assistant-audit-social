@@ -1,7 +1,7 @@
 {
 'use strict';
 /* ================== Référentiels ================== */
-const VERSION = '0.7.1';
+const VERSION = '0.7.2';
 const STORE = 'antevorta-audit-v1';
 const PST = [ // statuts de pièce
   ['', 'À demander', 'neutral'], ['dem', 'Demandée', 'ask'], ['ok', 'Fournie', 'ok'], ['part', 'Partielle', 'wait'],
@@ -460,11 +460,11 @@ function vConstats() {
     ${CRIT.map(k => `<tr><td><span class="crit cr-${k[0]}">${k[0]}</span></td><td class="n">${s.byCrit[k[0]].n}</td><td class="n">${eur(s.byCrit[k[0]].t)}</td><td>${k[1]}</td></tr>`).join('')}
     <tr><td><b>Total</b></td><td class="n"><b>${d.constats.length}</b></td><td class="n"><b>${eur(s.tot)}</b></td><td class="small muted">Charges patronales incluses (${Math.round(num(d.meta.taux) * 100)} %), hors majorations de retard.</td></tr></tbody></table></div>`;
   return `<div class="head"><div><h1 class="pg">Constats</h1><div class="sub">Le chiffrage plafonne les mois à la prescription du risque, applique le taux de charges, puis ajoute l'estimation forfaitaire. Il remonte tel quel dans le rapport.</div></div><span class="sp"></span>
-    <button class="btn" data-act="sort-cst">Trier par criticité</button><button class="btn primary" data-act="cst-new">${IC.plus}Nouveau constat</button></div>
+    ${d.constats.some(c => (c.titre || '').length > TITLE_MAX) ? `<button class="btn" data-act="short-all" title="Ramène chaque titre à une phrase courte et reporte le détail dans « Constat » (annulable)">Raccourcir les titres longs (${d.constats.filter(c => (c.titre || '').length > TITLE_MAX).length})</button>` : ''}<button class="btn" data-act="sort-cst">Trier par criticité</button><button class="btn primary" data-act="cst-new">${IC.plus}Nouveau constat</button></div>
     ${sum}${d.constats.map((c, i) => cstCard(d, c, i)).join('') || '<div class="card empty"><b>Aucun constat</b>Ouvrez un constat depuis un contrôle non conforme, ou créez-en un ici.</div>'}`;
 }
 const TITLE_MAX = 110;
-function titleHint(t) { const n = (t || '').length; return n > TITLE_MAX ? `<b style="color:var(--todo)">${n} caractères : titre long, mettez le détail dans « Constat »</b>` : n ? n + ' / ' + TITLE_MAX + ' caractères conseillés' : ''; }
+function titleHint(t, id) { const n = (t || '').length; return n > TITLE_MAX ? `<b style="color:var(--todo)">${n} caractères : titre long</b>${id ? ` <button type="button" class="lnkb" data-act="short-one" data-v="${id}">Raccourcir</button>` : ''}` : n ? n + ' / ' + TITLE_MAX + ' caractères conseillés' : ''; }
 function autoGrow(el) { el.style.height = 'auto'; el.style.height = el.scrollHeight + 2 + 'px'; }
 function cstCard(d, c, i) {
   const k = calc(d, c), open = ui.open.has('k' + c.id), b = 'constats.' + i + '.';
@@ -475,7 +475,7 @@ function cstCard(d, c, i) {
     <span class="chip ${c.suivi === 'Régularisé' ? 'c-ok' : c.suivi === 'En cours' ? 'c-ask' : 'c-neutral'}">${esc(c.suivi || 'À traiter')}</span>
     <button class="icon" aria-label="Détail" style="${open ? 'transform:rotate(180deg)' : ''}">${IC.more}</button></div>
     ${open ? `<div class="cs-b">
-      <div class="grid"><label class="fld wfull"><span>Titre du constat <em class="tcount" data-tc="${c.id}">${titleHint(c.titre)}</em></span><textarea class="autog" rows="1" data-b="${b}titre" data-tid="${c.id}" placeholder="Une phrase qui dit le problème ; le détail va dans « Constat »">${esc(c.titre)}</textarea></label>
+      <div class="grid"><label class="fld wfull"><span>Titre du constat <em class="tcount" data-tc="${c.id}">${titleHint(c.titre, c.id)}</em></span><textarea class="autog" rows="1" data-b="${b}titre" data-tid="${c.id}" placeholder="Une phrase qui dit le problème ; le détail va dans « Constat »">${esc(c.titre)}</textarea></label>
         <label class="fld"><span>Contrôle de référence</span><select data-b="${b}ctl"><option value="">—</option>${allC(d).map(x => `<option value="${esc(x.id)}" ${x.id === c.ctl ? 'selected' : ''}>${esc(x.id + ' · ' + x.ctl.slice(0, 60))}</option>`).join('')}</select></label>
         <label class="fld"><span>Criticité</span><select data-b="${b}crit" data-rr="1">${CRIT.map(x => `<option ${x[0] === c.crit ? 'selected' : ''}>${x[0]}</option>`).join('')}</select></label>
         <label class="fld"><span>Nature du risque</span><select data-b="${b}risque" data-rr="1">${RISQUES.map(x => `<option ${x[0] === c.risque ? 'selected' : ''}>${x[0]}</option>`).join('')}</select></label>
@@ -501,11 +501,33 @@ function calcBox(d, c) {
   const k = calc(d, c);
   return `<span>Mois retenus <b>${k.moisR || 0}</b>${k.presc ? ` (prescription ${k.presc})` : ''}</span><span>Rappel brut <b>${eur(k.brut)}</b></span><span>Chargé <b>${eur(k.charge)}</b></span>${k.forfait ? `<span>Forfait <b>${eur(k.forfait)}</b></span>` : ''}<span class="tot">Risque total <b>${eur(k.total)}</b></span>`;
 }
+// Titre court : une phrase de TITLE_MAX caractères au plus ; ce qui est retiré (parenthèses, suite de la phrase) est renvoyé dans rest
+function shortTitle(src, max = TITLE_MAX) {
+  let s = String(src || '').replace(/\s+/g, ' ').trim().replace(/[.;:,]+$/, ''); const rest = [];
+  if (s.length <= max) return {t: s, rest: ''};
+  const par = s.match(/\s*\([^)]*\)/g); if (par) { s = s.replace(/\s*\([^)]*\)/g, '').trim(); par.forEach(p => rest.push(p.trim().replace(/^\(|\)$/g, ''))); }
+  if (s.length > max) {
+    const seps = [/\. /g, / ; /g, / : /g, / – /g, / — /g, /, /g, / (?=sans |dont |avec |alors |car |soit |pour |au-delà |hors )/g]; let cut = -1;
+    for (const re of seps) { let m; re.lastIndex = 0; while ((m = re.exec(s))) { if (m.index <= max && m.index >= 30 && m.index > cut) cut = m.index; } }
+    if (cut < 0) { cut = s.lastIndexOf(' ', max - 1); if (cut < 30) cut = max - 1; rest.unshift(s.slice(cut).replace(/^[\s.;:,–—]+/, '')); s = s.slice(0, cut).replace(/[\s.;:,–—]+$/, '') + '…'; }
+    else { rest.unshift(s.slice(cut).replace(/^[\s.;:,–—]+/, '')); s = s.slice(0, cut).replace(/[\s.;:,–—]+$/, ''); }
+  }
+  const cap = x => x ? x.charAt(0).toUpperCase() + x.slice(1) : x;
+  return {t: cap(s), rest: rest.filter(Boolean).map(cap).join('. ')};
+}
+// Raccourcit le titre d'un constat et reporte le détail retiré en tête du texte « Constat » s'il n'y figure pas déjà
+function shortenConstat(c) {
+  const o = c.titre || '', r = shortTitle(o); if (r.t === o.trim() || !r.t) return false;
+  c.titre = r.t;
+  if (r.rest && !(c.constat || '').includes(r.rest) && !(c.constat || '').includes(o)) c.constat = r.rest.replace(/\.?$/, '.') + (c.constat ? ' ' + c.constat : '');
+  return true;
+}
 function newConstat(d, ctlId) {
   const c = allC(d).find(x => x.id === ctlId);
   const x = c ? cS(d, c.id) : {};
   const risque = c && RISQUES.some(r => r[0] === c.risque) ? c.risque : 'Rappel de salaire';
-  return {id: uid(), ctl: ctlId || '', titre: c ? c.theme + ' : ' + c.ctl.charAt(0).toLowerCase() + c.ctl.slice(1) : '', ent: x.ent || '', sal: '', risque,
+  const base = c ? (x.com && x.com.length <= 90 ? c.theme + ' : ' + x.com.charAt(0).toLowerCase() + x.com.slice(1) : c.theme + ' : ' + c.ctl.charAt(0).toLowerCase() + c.ctl.slice(1)) : '';
+  return {id: uid(), ctl: ctlId || '', titre: shortTitle(base).t, ent: x.ent || '', sal: '', risque,
     crit: x.r === 'nc' ? 'Significatif' : 'Modéré', ecart: '', mois: '', presc: '', forfait: '', constat: x.com || '', fond: c ? c.att + ' (' + c.src + ').' : '', reco: '', conf: '', resp: '', ech: '', suivi: 'À traiter'};
 }
 
@@ -1183,7 +1205,7 @@ async function importXlsx(buf, target) {
   if (pi) for (const r in pi) { const id = pi[r].A; if (!/^P\d+/.test(id || '')) continue; const st = PM[pi[r].H]; if (!st && !pi[r].J) continue;
     const x = pS(d, id); if (st) x.st = st; if (pi[r].I) x.dr = xlDate(pi[r].I); if (pi[r].J) x.com = pi[r].J; nP++; }
   if (cs) for (const r in cs) { const row = cs[r]; if (+r < 6 || !row.D || /EXEMPLE/i.test(row.D)) continue;
-    d.constats.push({id: uid(), ctl: row.B || '', titre: row.D.slice(0, 140), ent: '', sal: row.E || '', risque: RISQUES.some(x => x[0] === row.F) ? row.F : 'Rappel de salaire', crit: CRIT.some(x => x[0] === row.G) ? row.G : 'Modéré',
+    d.constats.push({id: uid(), ctl: row.B || '', titre: shortTitle(row.D).t, ent: '', sal: row.E || '', risque: RISQUES.some(x => x[0] === row.F) ? row.F : 'Rappel de salaire', crit: CRIT.some(x => x[0] === row.G) ? row.G : 'Modéré',
       ecart: row.H || '', mois: row.I || '', presc: '', forfait: row.N || '', constat: row.D, fond: '', reco: row.P || '', resp: row.R || '', ech: '', suivi: SUIVI.includes(row.S) ? row.S : 'À traiter'}); nK++; }
   const msg = `Kit importé : ${plural(nE, 'société')}, ${plural(nC, 'contrôle')}, ${plural(nP, 'pièce')}, ${plural(nK, 'constat')}`;
   log(d, msg); if (!S.dossiers[d.id]) S.dossiers[d.id] = d; S.cur = d.id; touch(d); toast(msg); if (target === 'cur') render(); else go('tableau');
@@ -1291,7 +1313,7 @@ document.addEventListener('input', e => {
   setP(d, el.dataset.b, el.value); touch(d);
   if (el.dataset.cc) { const c = d.constats.find(x => x.id === el.dataset.cc); const box = document.querySelector(`[data-calc="box-${c.id}"]`); if (box) box.innerHTML = calcBox(d, c); const tt = document.querySelector(`[data-calc="tot-${c.id}"]`); if (tt) { const k = calc(d, c); tt.textContent = k.total ? eur(k.total) : 'non chiffré'; } }
   if (el.dataset.pv) { clearTimeout(pvT); pvT = setTimeout(refreshPreview, 200); }
-  if (el.dataset.tid) { const id = el.dataset.tid, h = document.querySelector(`[data-ti="${id}"]`), tc = document.querySelector(`[data-tc="${id}"]`); if (h) h.textContent = el.value || 'Constat sans titre'; if (tc) tc.innerHTML = titleHint(el.value); }
+  if (el.dataset.tid) { const id = el.dataset.tid, h = document.querySelector(`[data-ti="${id}"]`), tc = document.querySelector(`[data-tc="${id}"]`); if (h) h.textContent = el.value || 'Constat sans titre'; if (tc) tc.innerHTML = titleHint(el.value, id); }
   if (el.classList.contains('autog')) autoGrow(el);
 });
 // Titre : pas de retour à la ligne (Entrée valide), hauteur ajustée au contenu
@@ -1381,6 +1403,12 @@ const A = {
   'cst-new': () => { const d = D(), c = newConstat(d, ''); d.constats.push(c); log(d, 'Nouveau constat'); touch(d); ui.open.add('k' + c.id); render(); setTimeout(() => { const t = document.getElementById('cst-' + c.id); if (t) { t.scrollIntoView({block: 'start'}); const i = t.querySelector('input'); if (i) i.focus(); } }, 50); },
   'cst-del': el => { const d = D(), i = +el.dataset.v, c = d.constats[i]; d.constats.splice(i, 1); log(d, 'Constat supprimé : ' + (c.titre || '')); touch(d); render(); toast('Constat supprimé', () => { d.constats.splice(i, 0, c); touch(d); render(); }); },
   'cst-up': el => { const d = D(), i = +el.dataset.v; if (!i) return; [d.constats[i - 1], d.constats[i]] = [d.constats[i], d.constats[i - 1]]; touch(d); render(); },
+  'short-one': el => { const d = D(), c = d.constats.find(x => x.id === el.dataset.v); if (!c) return; const old = {titre: c.titre, constat: c.constat};
+    if (!shortenConstat(c)) { toast('Ce titre ne peut pas être raccourci automatiquement.'); return; } log(d, 'Titre raccourci : ' + c.titre); touch(d); render(); toast('Titre raccourci', () => { Object.assign(c, old); touch(d); render(); }); },
+  'short-all': () => { const d = D(), old = d.constats.map(c => ({c, titre: c.titre, constat: c.constat})); let n = 0;
+    d.constats.forEach(c => { if ((c.titre || '').length > TITLE_MAX && shortenConstat(c)) n++; });
+    if (!n) { toast('Aucun titre à raccourcir.'); return; } log(d, plural(n, 'titre raccourci', 'titres raccourcis')); touch(d); render();
+    toast(plural(n, 'titre raccourci', 'titres raccourcis') + ' ; le détail est passé dans « Constat »', () => { old.forEach(o => { o.c.titre = o.titre; o.c.constat = o.constat; }); touch(d); render(); }); },
   'sort-cst': () => { const d = D(); d.constats.sort((a, b) => CRIT.findIndex(k => k[0] === a.crit) - CRIT.findIndex(k => k[0] === b.crit) || calc(d, b).total - calc(d, a).total); log(d, 'Constats triés par criticité'); touch(d); render(); },
   mail: el => mailModal(el.dataset.v),
   'mail-copy': el => { copyText($('#m-subj').value + '\n\n' + $('#m-body').value); mailDone(el.dataset.v); },
