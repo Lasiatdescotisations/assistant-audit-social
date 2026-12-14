@@ -1,7 +1,7 @@
 {
 'use strict';
 /* ================== Référentiels ================== */
-const VERSION = '0.7.3';
+const VERSION = '0.7.4';
 const STORE = 'antevorta-audit-v1';
 const PST = [ // statuts de pièce
   ['', 'À demander', 'neutral'], ['dem', 'Demandée', 'ask'], ['ok', 'Fournie', 'ok'], ['part', 'Partielle', 'wait'],
@@ -698,7 +698,7 @@ function proposal(d, k) {
 function toHTML(M) {
   const cell = (b, r, x, i) => {
     const cls = (b.num || []).includes(i) ? 'n' : '';
-    if (b.crit === i && RC[x]) return `<td class="${cls}"><b style="color:#${rc(x).c}">${esc(x)}</b></td>`;
+    if (b.crit === i && RC[x]) return `<td class="${cls}" style="white-space:nowrap;overflow-wrap:normal"><b style="color:#${rc(x).c}">${esc(x)}</b></td>`;
     if (b.heat && i >= 1 && i <= 4 && x) return `<td class="${cls}" style="background:#${rc(CRIT[i - 1][0]).bg}">${esc(x)}</td>`;
     return `<td class="${cls}">${esc(x)}</td>`;
   };
