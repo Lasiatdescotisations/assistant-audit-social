@@ -887,7 +887,7 @@ var PptxGenJS=(S=>{function p(e,l,s,n){return new(s=s||Promise)(function(a,A){fu
 <script>{
 'use strict';
 /* ================== Référentiels ================== */
-const VERSION = '0.7.4';
+const VERSION = '0.7.5';
 const STORE = 'antevorta-audit-v1';
 const PST = [ // statuts de pièce
   ['', 'À demander', 'neutral'], ['dem', 'Demandée', 'ask'], ['ok', 'Fournie', 'ok'], ['part', 'Partielle', 'wait'],
@@ -1311,7 +1311,7 @@ function vControles() {
     const app = items.filter(c => cApp(d, c)), done = app.filter(c => cS(d, c.id).r !== 'so' && cTreated(d, c)).length;
     const ko = app.filter(c => ['s', 'nc'].includes(cS(d, c.id).r)).length;
     const gi = (ui.cgrp = ui.cgrp || []).push({g: b.replace(/^\d+\.\s*/, ''), ids: app.filter(c => cS(d, c.id).r !== 'so').map(c => c.id)}) - 1;
-    return sec('c-' + b, esc(b.replace(/^\d+\.\s*/, '')), items.map(c => ctlRow(d, c)).join(''), `<button class="btn sm ghost" data-act="crev-bloc" data-v="${gi}" title="Marquer comme revus tous les contrôles affichés du bloc (annulable)" ${app.length ? '' : 'disabled'}>Bloc revu</button>${ko ? `<span class="chip c-wait">${ko} à traiter</span>` : ''}<span class="cnt">${done}/${app.length}</span>${minibar(done, app.length)}`, /^\d/.test(b) ? b[0] : '+');
+    return sec('c-' + b, esc(b.replace(/^\d+\.\s*/, '')), items.map(c => ctlRow(d, c)).join(''), `${(() => { const ids = ui.cgrp[gi].ids, nr = ids.filter(id => cS(d, id).rev).length, all = ids.length && nr === ids.length; return `<label class="vbox ${all ? 'on' : ''}" title="Cocher : tous les contrôles affichés du bloc passent en « Revu ». Décocher : la revue est retirée. Annulable." ${ids.length ? '' : 'style="opacity:.5"'}><input type="checkbox" data-act="crev-bloc" data-v="${gi}" ${all ? 'checked' : ''} ${ids.length ? '' : 'disabled'}>Bloc revu${nr && !all ? ' (' + nr + '/' + ids.length + ')' : ''}</label>`; })()}${ko ? `<span class="chip c-wait">${ko} à traiter</span>` : ''}<span class="cnt">${done}/${app.length}</span>${minibar(done, app.length)}`, /^\d/.test(b) ? b[0] : '+');
   }).join('');
   return `<div class="head"><div><h1 class="pg">Contrôles</h1><div class="sub">${s.cDone} traités sur ${s.cNeed} applicables${s.cRevNt ? ' (dont ' + s.cRevNt + ' revus sans test)' : ''} · ${s.cc.nc} non conformes, ${s.cc.s} à surveiller. Un contrôle non conforme ou à surveiller peut ouvrir un constat prérempli.</div></div><span class="sp"></span>
     <button class="btn" data-act="kit-dossier" title="Le dossier au format du kit d'audit (Excel)">${IC.dl}Exporter en kit Excel</button><button class="btn" data-act="imp-xlsx" data-v="cur">${IC.ul}Importer le kit prérempli (DSN)</button></div>
@@ -2288,9 +2288,12 @@ const A = {
   'xc-del': el => { const d = D(); d.xc = d.xc.filter(c => c.id !== el.dataset.v); delete d.ct[el.dataset.v]; touch(d); render(); },
   ctick: el => { const d = D(), id = el.dataset.v, x = cS(d, id); x.r = ['c', 's', 'nc'].includes(x.r) ? 'nt' : 'c'; log(d, id + ' : ' + cres(x.r)[1].toLowerCase()); touch(d); render(); },
   crev: el => { const d = D(), id = el.dataset.v, x = cS(d, id); if (el.checked) { x.rev = {d: today(), by: d.meta.auditeur || ''}; log(d, id + ' : revu par l\'auditeur'); } else { delete x.rev; log(d, id + ' : revue retirée'); } touch(d); render(); return 'pass'; },
-  'crev-bloc': el => { const G = ui.cgrp && ui.cgrp[+el.dataset.v]; if (!G) return; const d = D(), t = today(), ids = G.ids.filter(id => !cS(d, id).rev); if (!ids.length) { toast('Tous les contrôles du bloc sont déjà revus.'); return; }
-    ids.forEach(id => cS(d, id).rev = {d: t, by: d.meta.auditeur || ''}); log(d, G.g + ' : ' + plural(ids.length, 'contrôle revu', 'contrôles revus')); touch(d); render();
-    toast(plural(ids.length, 'contrôle revu', 'contrôles revus'), () => { ids.forEach(id => delete cS(d, id).rev); touch(d); render(); }); },
+  'crev-bloc': el => { const G = ui.cgrp && ui.cgrp[+el.dataset.v]; if (!G) return; const d = D(), t = today(), on = el.checked;
+    const prev = G.ids.map(id => [id, cS(d, id).rev]), ids = G.ids.filter(id => on ? !cS(d, id).rev : !!cS(d, id).rev); if (!ids.length) { render(); return; }
+    ids.forEach(id => { if (on) cS(d, id).rev = {d: t, by: d.meta.auditeur || ''}; else delete cS(d, id).rev; });
+    const msg = on ? plural(ids.length, 'contrôle revu', 'contrôles revus') : plural(ids.length, 'revue retirée', 'revues retirées');
+    log(d, G.g + ' : ' + msg); touch(d); render();
+    toast(msg, () => { prev.forEach(([id, r]) => { if (r) cS(d, id).rev = r; else delete cS(d, id).rev; }); touch(d); render(); }); return 'pass'; },
   cset: el => { const d = D(), id = el.dataset.v, x = cS(d, id); x.r = el.dataset.s; log(d, id + ' : ' + cres(x.r)[1].toLowerCase()); touch(d); render(); },
   goctl: el => { const id = el.dataset.v; ui.cf = 'all'; ui.q = ''; ui.open.add('c' + id); const c = allC(D()).find(x => x.id === id); if (c) ui.fold.delete('c-' + c.bloc); closeModal(); go('controles'); setTimeout(() => { const t = document.getElementById('ctl-' + id); if (t) t.scrollIntoView({block: 'center'}); }, 60); },
   gocst: el => { const id = el.dataset.v; ui.open.add('k' + id); go('constats'); setTimeout(() => { const t = document.getElementById('cst-' + id); if (t) t.scrollIntoView({block: 'start'}); }, 60); },
@@ -2460,6 +2463,7 @@ Object.assign(A, {
 
 document.addEventListener('click', e => {
   const el = e.target.closest('[data-act]'); if (!el) return;
+  const lb = e.target.closest('label'); if (lb && el.contains(lb) && lb !== el) return; // clic sur le libellé d'une case : laisser le navigateur cocher la case
   const f = A[el.dataset.act]; if (!f) return;
   const r = f(el, e);
   if (r !== 'pass' && el.tagName !== 'INPUT') e.preventDefault();
